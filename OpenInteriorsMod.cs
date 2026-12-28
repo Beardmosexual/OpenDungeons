@@ -1,0 +1,106 @@
+using Triforge.Api;
+
+namespace OpenInteriors;
+
+/// <summary>Interiors with no screen transitions: rooms joined into one floor, revealed as Link gets to them.</summary>
+public sealed class OpenInteriorsMod : Mod
+{
+    private Progress _progress;
+    private Director _director;
+    private Footsteps _steps;
+
+    public override string Id => "OpenDungeons";
+    public override string Name => Options.Title;
+    public override Version Version => new(2, 0, 22);
+    public override string Author => "Beardmo";
+    public override string Description =>
+        "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +
+        "\n" +
+        "ROOMS\n" +
+        "- Rooms stay black until you reach them, then fade in.\n" +
+        "- Enemies wait until you enter their room.\n" +
+        "- Pits show the real floor below, with its enemies.\n" +
+        "- The dungeon map shows the real rooms you have found, floor by floor.\n" +
+        "\n" +
+        "LIGHTING\n" +
+        "- Light spills through doorways, and walls, objects and enemies cast shadows.\n" +
+        "- Your lantern works everywhere.\n" +
+        "- Weapons, magic, fire and explosions light up the room.\n" +
+        "\n" +
+        "Every effect has its own switch in the options.";
+
+    public override void LoadServer(ModServer server) { }
+
+    public override void Load(ModContext context)
+    {
+        var options = new Options(context.Settings);
+        var maps = !options.Joined ? new() : Floors.Find(r => Game.World.Rooms[(RoomId)r].Original)
+            .Select(p => new FloorMap(p, r => Game.World.Rooms[(RoomId)r].Original)).ToList();
+        Floors.MakeSets();
+        var builder = new Builder(maps);
+        var ways = new Ways(builder, maps);
+        context.Log($"{maps.Sum(m => m.Plan.Rooms.Length)} rooms joined into {maps.Count}");
+        var shade = new Shade(options);
+        var tops = new Tops();
+        var hand = new InHand(options);
+        var sparks = new Sparks(options);
+        var loaded = new Loaded();
+        _progress = new Progress(context, maps);
+        // (Before the director: a pattern left out is no lower level to show.)
+        var below = new Below(options, r => _director.Original(r), builder.Now, loaded, new Dwellers(options, (r, i) => _director.IsDead(r, i)));
+        var director = _director = new Director(maps, _progress, options, context.FileData, context.Log, ways, shade, tops, hand, sparks, loaded);
+        var outside = new Outside(shade, tops, hand, sparks, options, director.Original, loaded);
+        director.Left = outside.Last;
+        var known = new Known(director.Original);
+
+        var steps = _steps = new Footsteps(maps);
+
+        FarShots.Install();
+        context.AddMenu("Settings", options.Menu);
+        Game.Events.Game.FileStarted.Subscribe(_ => { Floors.MakeSets(); director.Leave(); _progress.Load(); steps.Load(context.FileData); });
+        var blocks = new PushBlocks(context.Log);
+        Game.Events.Game.StateLoaded.Subscribe(_ => { director.Loaded(context.FileData); blocks.Loaded(); steps.Load(context.FileData); });
+        Game.Events.Game.Reset.Subscribe(_ => director.Leave());
+        Game.Events.World.RoomEntered.Subscribe(_ => _progress.Push());
+        // (Off again only if it was this mod that put it on: another may want it too.)
+        bool calm = false;
+        Game.Events.Frame.Starting.Subscribe(_ =>
+        {
+            if (options.NoFlashes != calm)
+                Game.Rules.World.NoFlashes = calm = options.NoFlashes;
+        });
+        Game.Events.Frame.Starting.Subscribe(_ =>
+        {
+            blocks.Step();
+            Cues.Before();
+            director.Before();
+            known.Before();
+            director.Send();
+        });
+        Game.Events.Frame.Ended.Subscribe(_ =>
+        {
+            director.Back();
+            hand.Step(Game.World.IsPlaying || Game.Memory.main_module_index == 0x0e);
+            sparks.Step(Game.World.IsPlaying || Game.Memory.main_module_index == 0x0e);
+            loaded.Step();
+            known.After();
+            director.After();
+            if (!director.IsUp)
+                outside.After();
+            else if (Game.Memory.submodule_index == 0)
+                outside.Pass(director.Original(Game.Memory.dungeon_room_index));
+            below.After(director.Floor, director.Corner.X, director.Corner.Y);
+        });
+        // (After the handlers above: theirs come first.)
+        var randomized = new Randomized(builder, maps, _progress, director, context.Log);
+        randomized.Listen();
+        new MapButton(options, director, steps, builder.Now, () => randomized.IsOn, context.Log).Listen();
+    }
+
+    public override void OnSaving(ModFileData data)
+    {
+        _progress?.Save(data);
+        _director?.Save(data);
+        _steps?.Save(data);
+    }
+}

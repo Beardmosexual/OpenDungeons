@@ -1,0 +1,5 @@
+.triforge/
+.vs/
+bin/
+obj/
+*.user

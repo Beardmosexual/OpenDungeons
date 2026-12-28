@@ -1,0 +1,202 @@
+namespace OpenInteriors;
+
+/// <summary>What light does at a tile.</summary>
+public static class Solids
+{
+    /// <summary>Nothing in the way; a wall, which stops it; something low, lit itself with a shadow behind it.</summary>
+    public const byte Free = 0, Wall = 1, Low = 2;
+    /// <summary>Free to walk, under a roof or a treetop outdoors: light goes on below it, out of sight.</summary>
+    public const byte Under = 4;
+    /// <summary>They are in the way of light; else it goes on through all of them.</summary>
+    public static bool Block { get; set; } = true;
+
+    // While they are being told apart: a wall's front, which is lit.
+    private const byte Front = 3;
+    // The most tiles of a thing that stands free: a statue, a pillar, a tree's trunk.
+    private const int Small = 16;
+    private const int Into = 6;
+
+    /// <summary>A map of tiles by their behaviors, told apart.</summary>
+    public static void Sort(Span<byte> kinds, int side)
+    {
+        for (int i = 0; i < kinds.Length; i++)
+            kinds[i] = Kind(kinds[i]);
+        FindLow(kinds, side);
+    }
+
+    // Walls and closed doors; chests, pots, bushes, signs, blocks, pegs and torches are low. Not pits, water, ledges, stairs.
+    private static byte Kind(byte tile) => tile switch
+    {
+        0x04 => Front,
+        0x27 or 0x67 or >= 0x50 and <= 0x5d or >= 0x70 and <= 0x7f or >= 0xc0 and <= 0xcf => Low,
+        >= 0x01 and <= 0x03 or >= 0x10 and <= 0x13 or >= 0x18 and <= 0x1b or 0x26 or 0x43 or 0x46 or >= 0x6c and <= 0x6f or >= 0xf0 => Wall,
+        _ => Free,
+    };
+
+    // The game has one kind of tile for walls, fences and statues. A fence is one tile thick, a statue stands free and is small.
+    private static void FindLow(Span<byte> kinds, int side)
+    {
+        int count = side * side;
+        var wall = new bool[count];
+        for (int i = 0; i < count; i++)
+            wall[i] = kinds[i] is Wall or Front;
+        bool Is(int x, int y) => x < 0 || y < 0 || x >= side || y >= side || wall[y * side + x];
+        bool Square(int x, int y) => Is(x, y) && Is(x + 1, y) && Is(x, y + 1) && Is(x + 1, y + 1);
+        var seen = new bool[count];
+        var part = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            int x = i % side, y = i / side;
+            if (!wall[i])
+                continue;
+            if (!Square(x, y) && !Square(x - 1, y) && !Square(x, y - 1) && !Square(x - 1, y - 1))
+                kinds[i] = Low;
+            if (seen[i])
+                continue;
+            part.Clear();
+            part.Add(i);
+            seen[i] = true;
+            bool cut = false;   // goes on past the map
+            for (int n = 0; n < part.Count; n++)
+                for (int d = 0; d < 4; d++)
+                {
+                    int nx = part[n] % side + (d == 0 ? -1 : d == 1 ? 1 : 0), ny = part[n] / side + (d == 2 ? -1 : d == 3 ? 1 : 0);
+                    if (nx < 0 || ny < 0 || nx >= side || ny >= side)
+                    {
+                        cut = true;
+                        continue;
+                    }
+                    if (!wall[ny * side + nx] || seen[ny * side + nx])
+                        continue;
+                    seen[ny * side + nx] = true;
+                    part.Add(ny * side + nx);
+                }
+            if (part.Count <= Small && !cut)
+                foreach (int tile in part)
+                    kinds[tile] = Low;
+        }
+        for (int i = 0; i < count; i++)
+            if (kinds[i] == Front)
+                kinds[i] = Free;
+    }
+
+    /// <summary>
+    /// How much of a light gets from one point to another. A light may start in something (Link by a wall, a door's side): that
+    /// does not count. <paramref name="at"/>: what is at a point.
+    /// </summary>
+    public static float Trace(Func<float, float, byte> at, (float X, float Y) from, (float X, float Y) to, bool low = false)
+    {
+        if (!Block)
+            return 1;
+        float dx = to.X - from.X, dy = to.Y - from.Y, length = MathF.Sqrt(dx * dx + dy * dy), wall = 0, under = 0, light = 1;
+        int steps = Math.Max(1, (int)(length / 2));
+        float step = length / steps;
+        bool clear = false, roofed = false;
+        for (int i = 0; i <= steps; i++)
+        {
+            float k = i / (float)steps;
+            byte kind = at(from.X + dx * k, from.Y + dy * k);
+            clear |= kind is Free or Under || length * k > 12;
+            if (!clear)
+                continue;
+            // What it meets under a roof is not seen either.
+            if (kind is Free or Under)
+                roofed = kind == Under;
+            else if (roofed && kind == Wall)
+                return 0;
+            if (kind == Wall && (wall += step) >= Into)
+                return 0;
+            if (kind == Low)
+                under += step;
+            else if (under > 0)
+            {
+                light *= 1 - Math.Min(1, under / Into) * Light.Shadow(length * k, length * (1 - k), low);
+                under = 0;
+            }
+        }
+        return roofed ? 0 : light * Light.Fade(wall, Into);
+    }
+
+    /// <summary>What the bodies in the way leave of it. What is lit from the front is lit whole: the shadow starts past it.</summary>
+    public static float Past(Body[] bodies, (float X, float Y) from, float x, float y, int skip = -1, bool low = false)
+    {
+        float light = 1;
+        foreach (ref readonly var b in bodies.AsSpan())
+            if (skip < 0 || b.Slot != skip)
+                light *= PastOne(b.X, b.Y, b.Radius, from.X, from.Y, x, y, 0, b.Figure != null, low);
+        return light;
+    }
+
+    /// <summary>
+    /// Past one body. For how long its shadow is, the light is at least <paramref name="tall"/> away. <paramref name="under"/>: its
+    /// outline is known and has its own light, so the shadow starts right under it, else at its far side.
+    /// </summary>
+    public static float PastOne(float bodyX, float bodyY, float radius, float fromX, float fromY, float x, float y, float tall, bool under, bool low = false)
+    {
+        float dx = x - fromX, dy = y - fromY, bx = bodyX - fromX, by = bodyY - fromY, across = bx * dy - by * dx, square = dx * dx + dy * dy;
+        // Most are nowhere near the way: no need of a root for those.
+        const float Most = 14;
+        if (bx * dx + by * dy <= 0 || across * across > (radius + Most) * (radius + Most) * square)
+            return 1;
+        float length = MathF.Sqrt(square);
+        if (length < 1 || bx * bx + by * by < radius * radius)
+            return 1;
+        float along = (bx * dx + by * dy) / length, behind = length - along - radius, start = under ? behind + radius : behind;
+        if (along <= 0 || start <= 0)
+            return 1;
+        float side = Math.Abs(across) / length, soft = Math.Min(2 + Math.Max(behind, 0) * 0.08f, Most);
+        return side >= radius + soft ? 1
+            : 1 - Light.Fade(side - radius + soft, soft * 2) * Math.Min(1, start / (under ? 2 : 4)) * Light.Shadow(Math.Max(along + radius, tall), Math.Max(behind, 0), low);
+    }
+}
+
+/// <summary>How much of the light of Link's lamp, or of a smaller one, gets to the ground around it.</summary>
+public sealed class LampReach
+{
+    // Where his lamp is, down from his middle, and the points it shines from, for soft edges.
+    public const int Feet = 4;
+    private const int Aside = 3;
+    private const int Cell = 4, Around = Light.LampLength / Cell + 2, Across = Around * 2 + 1;
+    // Worked out as it is asked for: -1 not yet.
+    private readonly float[] _reach = new float[Across * Across];
+    // One ray instead of three, for a small light.
+    private readonly bool _small;
+    public LampReach(bool small = false) => _small = small;
+    private (int X, int Y, int Level, int Changes) _from = (int.MinValue, 0, 0, 0);
+
+    /// <summary>At a point. <paramref name="changes"/>: a number that changes with what is in the way.</summary>
+    public float At(Lamp lamp, float x, float y, Func<int, float, float, byte> at, int changes, Body[] bodies, int skip = -1)
+    {
+        var from = (lamp.X, lamp.Y, lamp.Level, changes);
+        if (_from != from)
+        {
+            _from = from;
+            Array.Fill(_reach, -1);
+        }
+        // Cells laid out from the floor: what is in the way does not move with him.
+        int left = Floor(lamp.X) - Around, top = Floor(lamp.Y) - Around;
+        float fx = x / Cell - 0.5f - left, fy = y / Cell - 0.5f - top;
+        int ix = Math.Clamp((int)fx, 0, Across - 2), iy = Math.Clamp((int)fy, 0, Across - 2);
+        (fx, fy) = (Math.Clamp(fx - ix, 0, 1), Math.Clamp(fy - iy, 0, 1));
+        float light = (Reach(ix, iy) * (1 - fx) + Reach(ix + 1, iy) * fx) * (1 - fy) + (Reach(ix, iy + 1) * (1 - fx) + Reach(ix + 1, iy + 1) * fx) * fy;
+        return light <= 0 || bodies.Length == 0 ? light : light * Solids.Past(bodies, (lamp.X, lamp.Y + Feet), x, y, skip, _small);
+
+        float Reach(int cx, int cy)
+        {
+            ref float known = ref _reach[cy * Across + cx];
+            return known >= 0 ? known : known = FromFeet(lamp, ((left + cx + 0.5f) * Cell, (top + cy + 0.5f) * Cell), at);
+        }
+    }
+
+    private static int Floor(int v) => (int)MathF.Floor(v / (float)Cell);
+
+    private float FromFeet(Lamp lamp, (float X, float Y) to, Func<int, float, float, byte> at)
+    {
+        if (_small)
+            return Solids.Trace((px, py) => at(lamp.Level, px, py), (lamp.X, lamp.Y + Feet), to, true);
+        float x = lamp.X, y = lamp.Y + Feet, dx = to.X - x, dy = to.Y - y, length = Math.Max(1, MathF.Sqrt(dx * dx + dy * dy)), sum = 0;
+        for (int i = -1; i <= 1; i++)
+            sum += Solids.Trace((px, py) => at(lamp.Level, px, py), (x - dy / length * Aside * i, y + dx / length * Aside * i), to);
+        return sum / 3;
+    }
+}

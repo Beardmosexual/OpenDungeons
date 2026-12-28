@@ -1,0 +1,370 @@
+using Triforge.Api;
+
+namespace OpenInteriors;
+
+/// <summary>What a light on something comes from. All but the first two are attacks, by their color.</summary>
+[Flags]
+public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Magic = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, All = 511 }
+
+/// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches.</summary>
+public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach);
+
+/// <summary>The fire and the magic in the air, each with a small light around it that comes up and goes out in a few frames.</summary>
+public sealed class Sparks
+{
+    /// <summary>The most at once: the nearest to the middle of the picture.</summary>
+    public const int Most = 16;
+    // Two of one kind closer than this are one light: a stream of flames.
+    private const int Close = 18;
+    private const float In = 1 / 4f, Out = 1 / 8f;
+    // The game's objects as its motion smoothing numbers them.
+    private const int FirstSprite = 1, FirstAncilla = 17, Slots = 16, Weapons = 10, Trails = 30, SnakeTail = 1;
+
+    // A silver arrow's glow, and the light where it hits.
+    private const int ArrowReach = 18, BurstReach = Light.SparkLength / 2, SparkleReach = 14;
+    // An explosion's, a boss's many or an enemy's bomb.
+    private const int BombReach = 72, SmallReach = 56;
+    private const float Burst = 2;
+
+    private readonly Options _options;
+    // By where each comes from: a sprite, a weapon, a trail, a column of the Bombos spell.
+    private readonly Dictionary<int, Spark> _lit = new();
+    private readonly HashSet<int> _now = new();
+    // What each is of. One turned off stays with no light: the flame itself is still never in the dark.
+    private readonly Dictionary<int, Effect> _from = new();
+    private Effect _effect;
+    // The silver arrows in the air, by their slots.
+    private readonly bool[] _arrows = new bool[Weapons];
+    // What a sparkle came from, by its slot.
+    private readonly Effect?[] _sparkles = new Effect?[Weapons];
+    private int _beat, _vane;
+
+    public Sparks(Options options) => _options = options;
+
+    /// <summary>The light a sprite gives, none for most. Those that do cast no shadow.</summary>
+    public static Glow Of(Sprite s) => (int)s.GameType switch
+    {
+        0x55 => s.Invincible ? Glow.Fire : 0,                            // a fireball, or the zora itself
+        0x70 or 0x7e or 0x7f or 0x80 or 0x87 => Glow.Fire,               // the Helmasaur King's, fire bars, fire snakes, a kodongo's
+        0x61 => s.VarC != 0 ? Glow.Fire : 0,                             // a beamos' laser, or the beamos
+        >= 0x95 and <= 0x98 => s.VarA != 0 ? Glow.Fire : 0,              // an eye's laser, or the eye
+        0x9b => s.VarC != 0 ? Glow.Magic : 0,                            // a wizzrobe's beam, or the wizzrobe
+        0x7b or 0x89 or 0x15 or 0x77 => Glow.Magic,                      // Agahnim's, Mothula's, antifairies
+        0xe3 or 0xc8 => Glow.Fairy,                                      // fairies, the great one
+        0xbf => Glow.Bolt,
+        _ => 0,
+    };
+
+    private static Effect EffectOf(int type, Glow glow) => type switch
+    {
+        0x15 or 0x77 => Effect.Antifairies,
+        0xe3 or 0xc8 => Effect.Fairies,
+        _ => glow == Glow.Fire ? Effect.EnemyFire : Effect.EnemyMagic,
+    };
+
+    private static Effect EffectOfWeapon(int type) => type switch
+    {
+        0x02 => Effect.FireRod,
+        0x2f => Effect.LanternFlame,
+        0x32 => Effect.Explosions,
+        0x34 => Effect.Burning,
+        0x0b or 0x11 or 0x13 => Effect.IceRod,
+        0x01 => Effect.Somaria,
+        0x1a => Effect.Powder,
+        0x30 or 0x31 => Effect.Byrna,
+        _ => Effect.SwordBeam,
+    };
+
+    private static Glow OfWeapon(int type) => type switch
+    {
+        0x02 or 0x2f or 0x32 or 0x34 => Glow.Fire,                       // the fire rod's, the lamp's flame, a blast's fires
+        0x0b or 0x11 => Glow.Ice,
+        0x0c or 0x04 or 0x13 => Glow.Ice,                                        // the sword's beam, where it hits, the ice rod's sparkles
+        0x01 or 0x1a or 0x30 or 0x31 => Glow.Magic,                      // Somaria's, the powder, Byrna's
+        0x3c => Glow.Bolt,                                               // a silver arrow's sparkles
+        _ => 0,
+    };
+
+    private static Glow OfTrail(int type) => type switch
+    {
+        0x01 or 0x0e or 0x10 or 0x11 => Glow.Fire,                       // a fire snake's tail, Trinexx's breath, the flames of Ganon's bats
+        0x0c => Glow.Ice,
+        0x09 => Glow.Bolt,
+        _ => 0,
+    };
+
+    /// <summary>Once a frame. <paramref name="shown"/>: the game is on the floor or outdoors, not in a menu's place.</summary>
+    public void Step(bool shown)
+    {
+        _beat++;
+        if (!shown)
+        {
+            _lit.Clear();
+            _from.Clear();
+            return;
+        }
+        // Under a text or the item menu everything stays as it is.
+        if (Game.Memory.main_module_index == 0x0e)
+            return;
+        _now.Clear();
+        var m = Game.Memory;
+        foreach (var s in Game.Actors.Sprites)
+        {
+            if (!s.Exists)
+                continue;
+            int type = (int)s.GameType, thing = s.Slot < Slots ? FirstSprite + s.Slot : -1;
+            // Whatever burns gives light, and so does what is on fire.
+            _effect = Effect.EnemyFire;
+            if (s.State == SpriteState.Burning)
+            {
+                _effect = Effect.Burning;
+                Set(s.Slot, s.X + 8, s.Y + 8 - s.Z, Glow.Fire, s.Floor, thing);
+            }
+            else if (s.State == SpriteState.Exploding && s.VarA != 0)
+                Blast(s.Slot, s.X + 8, s.Y + 8, 1 - s.Timer / 32f, SmallReach, s.Floor, thing);
+            else if (type == 0x4a && s.VarC >= 2)   // a soldier's bomb
+                Blast(s.Slot, s.X + 8, s.Y + 8, 1 - s.Timer2 / 32f, SmallReach, s.Floor, thing);
+            else if (s.State is not (SpriteState.Active or SpriteState.Carried or SpriteState.Stunned))
+                continue;
+            else if (type is 0x7e or 0x7f)
+            {
+                // A bar's four balls, around its middle.
+                double turn = (s.VarA | s.VarB << 8) * Math.PI / 256;
+                for (int ball = 1; ball <= 4; ball++)
+                    Set(500 + s.Slot * 4 + ball, s.X + 8 + (int)(Math.Sin(turn) * 16 * ball), s.Y + 8 + (int)(Math.Cos(turn) * 16 * ball), Glow.Fire, s.Floor, thing);
+            }
+            else if (Of(s) is not 0 and var glow)
+            {
+                _effect = EffectOf(type, glow);
+                Set(s.Slot, s.X + 8, s.Y + 8 - s.Z, glow, s.Floor, thing);
+            }
+        }
+        for (int i = 0; i < Weapons; i++)
+        {
+            int type = m.ancilla_type[i], level = m.ancilla_floor[i];
+            if (type == 0x19)
+                Bombos(m, m.ancilla_step[i]);
+            else if (type == 0x18)
+                Ether(m, i, level);
+            int x = m.ancilla_x_lo[i] | m.ancilla_x_hi[i] << 8, y = m.ancilla_y_lo[i] | m.ancilla_y_hi[i] << 8;
+            int stage = m.ancilla_item_to_link[i];
+            if (type == 0x07 && stage != 0)
+                Blast(200 + i, x, y - (sbyte)m.ancilla_z[i], (stage - 1) / 10f, BombReach, level, FirstAncilla + i);
+            else if (type == 0x3a)
+                Blast(200 + i, x, y, stage / 11f, Light.BlastLength, level, FirstAncilla + i);
+            else if (type == 0x33)
+                BlastWall(m);
+            else if (type == 0x37)
+            {
+                // The village's weathervane, blown up as its bird comes out.
+                const int VaneX = 0x208, VaneY = 0x7a8, Frames = 24;
+                _vane = m.ancilla_step[i] == 0 ? 0 : _vane + 1;
+                if (_vane is > 0 and < Frames)
+                    Blast(200 + i, VaneX, VaneY, _vane / (float)Frames, BombReach, 0, -1);
+            }
+            else if (type == 0x05 && m.link_item_boomerang >= 2)   // the magic one, not the plain one
+            {
+                _effect = Effect.Boomerang;
+                Set(200 + i, x + 8, y + 8, Glow.Magic, level, FirstAncilla + i);
+            }
+            else if (type is 0x2a or 0x2b)
+            {
+                // What flies round as the sword spins.
+                const double Round = Math.PI / 32;
+                double angle = m.swordbeam_arr[0] * Round;
+                var (sx, sy) = type == 0x2b && m.ancilla_L[i] == 0 ? ((int)(m.swordbeam_temp_x + Math.Sin(angle) * m.swordbeam_var2), (int)(m.swordbeam_temp_y - Math.Cos(angle) * m.swordbeam_var2)) : (x + 4, y + 4);
+                _effect = Effect.SwordCharge;
+                if (Mighty(m))
+                    Set(200 + i, sx, sy, Glow.Blade, level, FirstAncilla + i);
+            }
+            else if (type == 0x3c && Sparkle(m, i, x, y) == Effect.SwordCharge && !Mighty(m))
+            {
+            }
+            else if (OfWeapon(type) is not 0 and var glow)
+            {
+                // The sword's beam turns around its place; where Somaria's hits is of its color.
+                _effect = type == 0x04 && _from.TryGetValue(200 + i, out var before) ? before : type == 0x3c ? _sparkles[i].Value : EffectOfWeapon(type);
+                int middle = type == 0x0c ? 0 : type is 0x04 or 0x3c ? 4 : 8;
+                Set(200 + i, x + middle, y + middle, type == 0x04 && _lit.TryGetValue(200 + i, out var was) ? was.Of : glow, level, FirstAncilla + i, type is 0x13 or 0x3c ? SparkleReach : Light.SparkLength);
+            }
+            bool arrow = type == 0x09 && m.link_item_bow >= 3, across = (m.ancilla_dir[i] & 2) != 0;
+            _effect = Effect.SilverArrows;
+            if (arrow)
+                Set(250 + i, x + (across ? 8 : 4), y + (across ? 4 : 8), Glow.Bolt, level, FirstAncilla + i, ArrowReach);
+            else if (_arrows[i] && _lit.TryGetValue(250 + i, out var hit))
+                _lit[280 + i] = hit with { Much = _options.Lights(_effect) ? Burst : 0, Thing = -1, Here = false, Reach = BurstReach };
+            _arrows[i] = arrow;
+            if (type != 0x3c)
+                _sparkles[i] = null;
+        }
+        Blade(m);
+        for (int i = 0; i < Trails; i++)
+            if (OfTrail(m.Get_garnish_type(i)) is not 0 and var glow)
+            {
+                _effect = glow == Glow.Fire ? Effect.EnemyFire : Effect.EnemyMagic;
+                Set(300 + i, (m.Get_garnish_x_lo(i) | m.Get_garnish_x_hi(i) << 8) + 8, (m.Get_garnish_y_lo(i) | m.Get_garnish_y_hi(i) << 8) - 8, glow, m.Get_garnish_type(i) == SnakeTail ? m.Get_garnish_floor(i) : m.link_is_on_lower_level, -1);
+            }
+        foreach (int key in _lit.Keys.Where(k => !_now.Contains(k)).ToList())
+        {
+            var gone = _lit[key];
+            if (gone.Much <= Out)
+            {
+                _lit.Remove(key);
+                _from.Remove(key);
+            }
+            else
+                _lit[key] = gone with { Much = gone.Much - Out, Thing = -1, Here = false };
+        }
+    }
+
+    // The game has one sparkle for the arrows, the boomerang and the sword: what it came from, the nearest as it appears.
+    private Effect Sparkle(GameMemory m, int slot, int x, int y)
+    {
+        const int Arrow = 0x09, Boomerang = 0x05;
+        if (_sparkles[slot] is { } known)
+            return known;
+        var (from, near) = (Effect.SwordCharge, int.MaxValue);
+        for (int i = 0; i < Weapons && !Charging(m); i++)
+        {
+            int far = Math.Abs((m.ancilla_x_lo[i] | m.ancilla_x_hi[i] << 8) - x) + Math.Abs((m.ancilla_y_lo[i] | m.ancilla_y_hi[i] << 8) - y);
+            if (m.ancilla_type[i] is Arrow or Boomerang && far < near)
+                (from, near) = (m.ancilla_type[i] == Arrow ? Effect.SilverArrows : Effect.Boomerang, far);
+        }
+        _sparkles[slot] = from;
+        return from;
+    }
+
+    private void Bombos(GameMemory m, int last)
+    {
+        const int Done = 13, Burst = 8, Columns = 10, Bursts = 16;
+        _effect = Effect.Bombos;
+        if (m.bombos_var4 != 2)
+        {
+            for (int i = 0; i < Columns; i++)
+                if (m.bombos_arr2[i] != Done && (m.bombos_var4 != 0 || i <= last))
+                    Set(400 + i, (m.bombos_x_lo[i] | m.bombos_x_hi[i] << 8) + 8, m.bombos_y_lo[i] | m.bombos_y_hi[i] << 8, Glow.Fire, m.link_is_on_lower_level, -1);
+            return;
+        }
+        for (int i = 0; i <= last && i < Bursts; i++)
+            if (m.bombos_arr3[i] != Burst)
+                Set(420 + i, m.bombos_x_coord[i], m.bombos_y_coord[i], Glow.Fire, m.link_is_on_lower_level, -1);
+    }
+
+    // The Master Sword and those after it.
+    private static bool Mighty(GameMemory m) => m.link_sword_type is >= 2 and <= 4;
+
+    private const int ChargeStarts = 6, Charged = 48, Held = 9;
+
+    private static bool Charging(GameMemory m) => m.button_b_frames == Held && m.link_spin_attack_step_counter >= ChargeStarts;
+
+    // The sword as Link holds it back: a small glow that grows, all of the blade once it is charged, and a light that goes round with it
+    // as he spins.
+    private void Blade(GameMemory m)
+    {
+        const int Spinning = 3, SmallReach = 10, FullReach = 40, SpinReach = 64;
+        bool spin = m.link_player_handler_state == Spinning, charging = Charging(m);
+        _effect = Effect.SwordCharge;
+        // (Turned off, the sword is as any other thing.)
+        if (!_options.Lights(_effect) || !Mighty(m) || !spin && !charging || Flames.Sword(m) is not var (x, y))
+            return;
+        float much = Math.Clamp((m.link_spin_attack_step_counter - ChargeStarts) / (float)(Charged - ChargeStarts), 0, 1);
+        int level = m.link_is_on_lower_level;
+        if (spin)
+            Flash(520, x, y, Glow.Blade, 1.6f, SpinReach, level, 0);
+        else if (much >= 1)
+            Flash(520, x, y, Glow.Blade, 1.15f + 0.15f * MathF.Sin(_beat * 0.3f), FullReach, level, 0);
+        else
+        {
+            Flash(520, x, y, Glow.Blade, 0.45f + 0.35f * much, (int)(SmallReach + (FullReach - SmallReach) * 0.6f * much), level, 0);
+            // (Not all of the blade yet.)
+            _lit[520] = _lit[520] with { Here = false };
+        }
+    }
+
+    // The Ether spell: the lightning comes down on Link, is a great orb there, and that parts into eight that fly around him and off.
+    private void Ether(GameMemory m, int slot, int level)
+    {
+        const int Down = 0, Orb = 1, Segment = 16, Balls = 8, Turn = 64, StrikeReach = 60;
+        _effect = Effect.Ether;
+        int step = m.ancilla_step[slot], left = (sbyte)m.ancilla_arr25[slot];
+        if (step is Down or Orb)
+        {
+            int x = (m.ancilla_x_lo[slot] | m.ancilla_x_hi[slot] << 8) + 8, y = (short)(m.ancilla_y_lo[slot] | m.ancilla_y_hi[slot] << 8) + 8;
+            // (A light for every two pieces of it.)
+            for (int i = 0; i <= left; i += 2)
+                Rise(460 + i, x, y - i * Segment, Glow.Bolt, 1.5f, StrikeReach, level, -1);
+            if (step == Orb)
+                Rise(480, m.ether_x + 8, m.ether_y + 15, Glow.Bolt, 2, BombReach, level, -1);
+            return;
+        }
+        for (int i = 0; i < Balls; i++)
+        {
+            double angle = m.ether_arr1[i] * 2 * Math.PI / Turn;
+            Rise(490 + i, m.ether_x2 + (int)Math.Round(Math.Sin(angle) * m.ether_var2), m.ether_y3 - (int)Math.Round(Math.Cos(angle) * m.ether_var2), Glow.Bolt, 1.2f, Light.SparkLength, level, -1);
+        }
+    }
+
+    // The two walls of a blast, four at a time.
+    private void BlastWall(GameMemory m)
+    {
+        const int Walls = 2, Each = 4, Stages = 11;
+        for (int wall = 0; wall < Walls; wall++)
+            if (m.Get_blastwall_var5(wall) is not 0 and var stage)
+                for (int i = wall * Each; i < (wall + 1) * Each; i++)
+                    Blast(440 + i, m.Get_blastwall_var11(i), m.Get_blastwall_var10(i), stage / (float)Stages, SmallReach, m.link_is_on_lower_level, -1);
+    }
+
+    // A flash: at once and at its brightest, then less and less. (gone: how far on it is, 0 to 1.)
+    private void Blast(int key, int x, int y, float gone, int reach, int level, int thing)
+    {
+        _effect = Effect.Explosions;
+        Flash(key, x, y, Glow.Blast, 2 - 1.5f * Math.Clamp(gone, 0, 1), reach, level, thing);
+    }
+
+    // A light that is there at once.
+    private void Flash(int key, int x, int y, Glow of, float much, int reach, int level, int thing)
+    {
+        _now.Add(key);
+        _from[key] = _effect;
+        _lit[key] = new Spark(x, y, of, _options.Lights(_effect) ? much : 0, level == 1 ? 1 : 0, thing, true, reach);
+    }
+
+    // A light that swells, for what would dazzle all at once.
+    private void Rise(int key, int x, int y, Glow of, float much, int reach, int level, int thing)
+    {
+        const int Frames = 16;
+        float was = _lit.TryGetValue(key, out var old) && old.Of == of ? old.Much : 0;
+        Flash(key, x, y, of, Math.Min(much, was + much / Frames), reach, level, thing);
+    }
+
+    private void Set(int key, int x, int y, Glow of, int level, int thing, int reach = Light.SparkLength)
+    {
+        _now.Add(key);
+        _from[key] = _effect;
+        float much = _lit.TryGetValue(key, out var was) && was.Of == of ? was.Much : 0;
+        _lit[key] = new Spark(x, y, of, _options.Lights(_effect) ? Math.Min(1, much + In) : 0, level == 1 ? 1 : 0, thing, true, reach);
+    }
+
+    /// <summary>Those that reach the picture, places from an origin.</summary>
+    public Spark[] Seen(int originX, int originY, Func<int, int, bool> matters)
+    {
+        if (_lit.Count == 0)
+            return Array.Empty<Spark>();
+        var view = Game.World.View;
+        int midX = view.X + view.Width / 2, midY = view.Y + view.Height / 2;
+        // (Indoors the game goes from room to room by the colors: on a black picture nothing shines.)
+        float fade = Game.Memory.player_is_indoors != 0 ? Below.Fade : 1;
+        var seen = new List<Spark>();
+        foreach (var (key, s) in _lit.OrderBy(p => p.Value.Much <= 0).ThenBy(p => p.Value.Reach < Light.SparkLength / 2).ThenBy(p => Math.Abs(p.Value.X - midX) + Math.Abs(p.Value.Y - midY)).ThenBy(p => p.Key))
+        {
+            if (seen.Count == Most)
+                break;
+            if (s.X < view.X - s.Reach || s.Y < view.Y - s.Reach || s.X > view.X + view.Width + s.Reach || s.Y > view.Y + view.Height + s.Reach)
+                continue;
+            var at = s with { X = s.X - originX, Y = s.Y - originY, Much = s.Much * fade * Light.Flicker(_beat * 2 + key * 7) };
+            if (matters(at.X, at.Y) && !seen.Exists(o => o.Of == at.Of && o.Reach >= at.Reach && o.Much >= at.Much * 0.7f && Math.Abs(o.X - at.X) + Math.Abs(o.Y - at.Y) < Close))
+                seen.Add(at);
+        }
+        return seen.ToArray();
+    }
+}

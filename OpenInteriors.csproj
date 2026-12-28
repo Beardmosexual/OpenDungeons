@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>OpenDungeons</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <Import Project="Triforge.Mod.targets" />
+  <PropertyGroup>
+    <OutputPath>$(TriforgeModsDir)$(AssemblyName)\</OutputPath>
+  </PropertyGroup>
+</Project>
