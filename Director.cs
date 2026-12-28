@@ -277,13 +277,15 @@ public sealed class Director
             if (_works.IsBusy)
                 return;
         }
-        if (_frames > SettleFrames && room >= 0 && _exits.Before(_map, room, _ox, _oy))
+        // (Nor may Link be put elsewhere in the first frame: the game places the floor by where he stands. A teleporter can lead
+        // to a room of the same floor, which has long settled.)
+        if (!arrives && _frames > SettleFrames && room >= 0 && _exits.Before(_map, room, _ox, _oy))
             return;
         _frames++;
         // (In the first frame the game sets the view's limits to the whole floor's: not to be held, or put back.)
         if (!arrives)
             _stairs.Before();
-        if (_frames > SettleFrames && _locks.Step(_map, room, _here < 0 ? null : _map.Zones[_here], _ox, _oy, _progress.Opened))
+        if (!arrives && _frames > SettleFrames && _locks.Step(_map, room, _here < 0 ? null : _map.Zones[_here], _ox, _oy, _progress.Opened))
             return;
         _doors.Update(_map, room, _here < 0 ? null : _map.Zones[_here], Game.Link.X + 8 - _ox, Game.Link.Y + 12 - _oy, _inDoorway, _frames > SettleFrames, _enemies, _painter);
     }

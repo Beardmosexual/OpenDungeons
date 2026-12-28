@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.25
+
+A teleporter to another room of the same joined floor, as in Ganon's Tower, no longer moves the picture away from Link and lets him walk out of bounds. It happened beside a door he had unlocked before.
+
 ## 2.0.24
 
 The Ether medallion shows the hidden floors again when "Open Dungeons" is off and "No screen flashes" is on, as in Ganon's Tower. Before, they stayed dark. Enemies and statues in joined rooms no longer go missing after a saved game state or an autosave was loaded outside.
