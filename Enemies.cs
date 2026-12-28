@@ -132,8 +132,11 @@ public sealed class Enemies
     /// <summary>The dead of the rooms Link was in lately, on any floor.</summary>
     public int[][] SaveDead() => _dead.Select(p => new[] { p.Key, p.Value }).ToArray();
 
-    /// <summary>As they were when the state was saved; <paramref name="saved"/> null: not known.</summary>
-    public void Restore(FloorMap map, int[][] saved, int[][] dead)
+    /// <summary>
+    /// As they were when the state was saved; <paramref name="saved"/> null: not known, and then who is not there is dead, if the floor is
+    /// up (<paramref name="up"/>). Else that would go for the next floor Link comes to, whose other rooms are not in yet.
+    /// </summary>
+    public void Restore(FloorMap map, int[][] saved, int[][] dead, bool up)
     {
         Clear();
         _dead.Clear();
@@ -141,7 +144,7 @@ public sealed class Enemies
             _dead[v[0]] = v[1];
         if (saved == null || map == null)
         {
-            _doubt = true;
+            _doubt = up;
             return;
         }
         Read(map);
@@ -167,6 +170,10 @@ public sealed class Enemies
                 case 5: _put[v[1]] = v[2]; break;
                 case 6: _strayed.Add(v[1]); break;
             }
+        // (States of 2.0.23 and before can have the living among the dead.)
+        foreach (var t in _tracks.Values)
+            if (t.Spot >= 0 && t.Spot < _spots.Count && !t.Dying && _dead.TryGetValue(_map.Copy(_spots[t.Spot].Room), out int gone))
+                _dead[_map.Copy(_spots[t.Spot].Room)] = gone & ~(1 << _spots[t.Spot].Index);
         _begun = true;
     }
 

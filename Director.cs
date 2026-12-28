@@ -133,7 +133,7 @@ public sealed class Director
         _progress.Load();
         bool known = IsNow(data.Get("At", Array.Empty<int>())) && data.Get<int[][]>("Floor") is { Length: > 0 };
         int head = known ? data.Get<int[]>("At")[4] : -1;
-        _enemies.Restore(_maps.Find(x => x.Head == head), known ? data.Get<int[][]>("Floor") : null, known ? data.Get<int[][]>("Dead") : null);
+        _enemies.Restore(_maps.Find(x => x.Head == head), known ? data.Get<int[][]>("Floor") : null, known ? data.Get<int[][]>("Dead") : null, StandsUp());
         _doors.Restore(known ? data.Get<int[]>("Won") : null);
         _solid = known ? data.Get<string[]>("Solid") : null;
         _tops.Restore(known ? data.Get<string[]>("Tops") : null, known ? data.Get<string[]>("Upper") : null);
@@ -142,6 +142,14 @@ public sealed class Director
         _work = known ? data.Get<int[]>("Works") : null;
         _upInState = known;
         _log(known ? "state" : "state without the mod's part");
+    }
+
+    // Whether the loaded state has Link on a joined floor with all its rooms in: not elsewhere, nor on his way in.
+    private bool StandsUp()
+    {
+        var m = Game.Memory;
+        return m.player_is_indoors != 0 && _maps.Exists(f => f.Original(m.dungeon_room_index) >= 0)
+            && (m.main_module_index == Play ? m.submodule_index == 0 : m.main_module_index is Interface or ViewCloses or ViewOpens or Dying);
     }
 
     // The moment a state's part was kept at, or the frame after.

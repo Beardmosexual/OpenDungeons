@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.24
+
+The Ether medallion shows the hidden floors again when "Open Dungeons" is off and "No screen flashes" is on, as in Ganon's Tower. Before, they stayed dark. Enemies and statues in joined rooms no longer go missing after a saved game state or an autosave was loaded outside.
+
 ## 2.0.23
 
 Ready for the Parallel Worlds hack, once Triforge has it. There, rooms with a boss stay on their own, no room is opened where the hack has a wall, and the scenes, dungeon names and dungeon map of the normal game are left out. The normal game plays as in 2.0.22.

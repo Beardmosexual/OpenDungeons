@@ -4,7 +4,7 @@ namespace OpenInteriors;
 
 /// <summary>
 /// What the game does by a room's number, for the copies: the old man, sent away from any room but his home; the red baris of one
-/// room of the Ice Palace; Aginah, who is Sahasrahla in any room but his; the statues that wake in one of the Palace of Darkness; the floors only seen as the Ether medallion strikes, while the screen does not flash.
+/// room of the Ice Palace; Aginah, who is Sahasrahla in any room but his; the statues that wake in one of the Palace of Darkness; the floors only seen as the Ether medallion strikes, while the screen does not flash (in the game's own rooms too).
 /// </summary>
 public sealed class Known
 {
@@ -15,12 +15,16 @@ public sealed class Known
     private readonly Func<int, int> _original;
     private readonly List<Sprite> _coming = new(), _baris = new(), _statues = new(), _elders = new();
 
+    private readonly (int From, ushort To)[] _lifted = { (-1, 0), (-1, 0) };
+    private int _missing;
+
     /// <summary><paramref name="original"/>: the game's room a number stands for.</summary>
     public Known(Func<int, int> original) => _original = original;
 
     /// <summary>Before a game frame.</summary>
     public void Before()
     {
+        Lift();
         _coming.Clear();
         _baris.Clear();
         _statues.Clear();
@@ -46,6 +50,7 @@ public sealed class Known
     /// <summary>After it: the game has set him up, or sent him away.</summary>
     public void After()
     {
+        Lower();
         Settle();
         foreach (var s in _coming)
         {
@@ -98,17 +103,62 @@ public sealed class Known
 
     private static bool IsHome(int x, int y) => ((y >> 9 & 15) << 4 | x >> 9 & 15) == Home;
 
+    /// <summary>Whether a floor only seen in a flash is to be shown: the Ether medallion strikes over one, and the screen does not flash.</summary>
+    private bool Strikes()
+    {
+        var m = Game.Memory;
+        return m.player_is_indoors != 0 && Game.Rules.World.NoFlashes && _original(m.dungeon_room_index) is 0x3c or 0x9c or 0x9d or 0xa5
+            && Enumerable.Range(0, Slots).Any(i => m.ancilla_type[i] == Ether && m.ancilla_step[i] != 0);
+    }
+
+    // In the game's own rooms Triforge lights this floor up itself, but never sends the colors to the screen (Show asks for that); and
+    // with "Dim flashes" it is lit so little that it can hardly be seen. What is missing is put under it while the game's frame runs.
+    private void Lift()
+    {
+        var m = Game.Memory;
+        if (_missing > 0 && Strikes() && m.dungeon_room_index < Copies)
+            for (int i = 0; i < _lifted.Length; i++)
+            {
+                int c = m.Get_aux_palette_buffer(FirstSeen + i);
+                _lifted[i] = (c, Whitened(c, _missing));
+                m.Set_aux_palette_buffer(FirstSeen + i, _lifted[i].To);
+            }
+    }
+
+    private void Lower()
+    {
+        var m = Game.Memory;
+        for (int i = 0; i < _lifted.Length; i++)
+        {
+            // (Not if the game has loaded other colors meanwhile.)
+            if (_lifted[i] is { From: >= 0 } l && m.Get_aux_palette_buffer(FirstSeen + i) == l.To)
+                m.Set_aux_palette_buffer(FirstSeen + i, (ushort)l.From);
+            _lifted[i] = (-1, 0);
+        }
+    }
+
     private void Show()
     {
         var m = Game.Memory;
-        if (m.player_is_indoors == 0 || m.dungeon_room_index < Copies || !Game.Rules.World.NoFlashes || _original(m.dungeon_room_index) is not (0x3c or 0x9c or 0x9d or 0xa5)
-            || !Enumerable.Range(0, Slots).Any(i => m.ancilla_type[i] == Ether && m.ancilla_step[i] != 0))
-            return;
-        for (int i = FirstSeen; i <= LastSeen; i++)
+        if (!Strikes())
         {
-            int c = m.Get_aux_palette_buffer(i), r = Math.Min(Most, (c & 31) + Whiter), g = Math.Min(Most, (c >> 5 & 31) + Whiter), b = Math.Min(Most, (c >> 10 & 31) + Whiter);
-            m.Set_main_palette_buffer(i, (ushort)(r | g << 5 | b << 10));
+            if (_missing == 0)
+                return;
+            // The spell is over: what was put under the floor goes off the screen too.
+            _missing = 0;
+            for (int i = FirstSeen; i <= LastSeen; i++)
+                m.Set_main_palette_buffer(i, m.Get_aux_palette_buffer(i));
+            m.flag_update_cgram_in_nmi = 1;
+            return;
         }
+        int lit = (m.Get_main_palette_buffer(FirstSeen) & 31) - (m.Get_aux_palette_buffer(FirstSeen) & 31);
+        if (_missing == 0 && lit is > 0 and < Whiter && m.dungeon_room_index < Copies)
+            _missing = Whiter - lit;
+        for (int i = FirstSeen; i <= LastSeen; i++)
+            m.Set_main_palette_buffer(i, Whitened(m.Get_aux_palette_buffer(i), Whiter));
         m.flag_update_cgram_in_nmi = 1;
     }
+
+    private static ushort Whitened(int c, int by) =>
+        (ushort)(Math.Min(Most, (c & 31) + by) | Math.Min(Most, (c >> 5 & 31) + by) << 5 | Math.Min(Most, (c >> 10 & 31) + by) << 10);
 }
