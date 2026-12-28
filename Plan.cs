@@ -171,7 +171,7 @@ public sealed class FloorMap
             var z = new Zone
             {
                 Index = Zones.Count, Room = room, Section = s, Quarters = parts[s], Dark = d.LightsOut,
-                Boss = Floors.Bosses.Contains(room),
+                Boss = Floors.IsBoss(room, d),
                 X0 = x + parts[s].Min(q => q & 1) * 256, Y0 = y + parts[s].Min(q => q >> 1) * 256,
                 X1 = x + parts[s].Max(q => q & 1) * 256 + 256, Y1 = y + parts[s].Max(q => q >> 1) * 256 + 256,
             };

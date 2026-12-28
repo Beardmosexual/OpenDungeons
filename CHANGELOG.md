@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.23
+
+Ready for the Parallel Worlds hack, once Triforge has it. There, rooms with a boss stay on their own, no room is opened where the hack has a wall, and the scenes, dungeon names and dungeon map of the normal game are left out. The normal game plays as in 2.0.22.
+
 ## 2.0.22
 
 When a Wallmaster grabs Link near the edge of a joined room and lifts him over the wall, it now takes him back to the way in as it should. Before, it could stop halfway and leave the picture black, as in Skull Woods with the Randomizer.

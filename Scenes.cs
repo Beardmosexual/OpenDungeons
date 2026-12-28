@@ -47,13 +47,13 @@ public sealed class Scenes
     {
         var m = Game.Memory;
         _map = map;
-        if (m.follower_indicator == Maiden && room == Attic)
+        if (m.follower_indicator == Maiden && room == Attic && !Hack.On)
             m.follower_indicator = 0;
-        if (map.Plan.Rooms.Contains(Sanctuary))
+        if (map.Plan.Rooms.Contains(Sanctuary) && !Hack.On)
             Church(map, zone < 0 ? room : map.Zones[zone].Room, y - map.RoomY(Sanctuary));
         if (map.Rules.Values.Any(r => r.Unseen))
             Show(map, room);
-        if (map.Plan.Rooms.Contains(Statues))
+        if (map.Plan.Rooms.Contains(Statues) && !Hack.On)
             Dress(map, x, y, zone);
         Roll(map, room);
         _room = room;
@@ -250,7 +250,7 @@ public sealed class Scenes
     {
         _usher.Back();
         // As the priest speaks she steps out from behind Link, on the floor the game's first sprite is on: here that is one of any room.
-        if (_stood != Sanctuary || Game.Memory.follower_indicator == Led)
+        if (_stood != Sanctuary || Hack.On || Game.Memory.follower_indicator == Led)
             return;
         foreach (var s in Game.Actors.Sprites)
             if ((int)s.GameType == Zelda && s.Subtype2 == Priestly)

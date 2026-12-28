@@ -73,10 +73,10 @@ public sealed class MapPlan
 
     private static readonly Dictionary<int, MapPlan> s_known = new();
 
-    /// <summary>A dungeon's, null when it has none or this version of the game has it otherwise.</summary>
+    /// <summary>A dungeon's, null when it has none (a hack's: its data still holds the game's own, of other rooms) or this version of the game has it otherwise.</summary>
     public static MapPlan Of(int dungeon, Action<string> log)
     {
-        if (dungeon < 0 || dungeon >= Dungeons)
+        if (dungeon < 0 || dungeon >= Dungeons || Hack.On)
             return null;
         if (s_known.TryGetValue(dungeon, out var known))
             return known;

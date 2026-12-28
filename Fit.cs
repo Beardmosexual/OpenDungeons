@@ -107,7 +107,7 @@ public sealed class Fit
         }
         if (map.Background == RoomBackground.Translucent)
             Tell(room);
-        if (room == Bombed && (m.dung_savegame_state_bits & BombedBit) != 0)
+        if (room == Bombed && !Hack.On && (m.dung_savegame_state_bits & BombedBit) != 0)
             Open();
     }
 
@@ -178,7 +178,7 @@ public sealed class Fit
     public static void Keep(int room)
     {
         var m = Game.Memory;
-        if (room != Bombed || (m.dung_savegame_state_bits & BombedBit) != 0)
+        if (room != Bombed || Hack.On || (m.dung_savegame_state_bits & BombedBit) != 0)
             return;
         for (int i = 0; i < Level; i++)
             if (m.dung_bg2_attr_table[i] == Cracked)

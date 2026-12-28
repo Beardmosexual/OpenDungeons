@@ -6,7 +6,7 @@
 
 184 rooms are joined into 72 open floors, with new lighting and an HD dungeon map made of the real rooms.
 
-[Watch the showcase](#watch-the-showcase) · [What it does](#what-it-does) · [Install](#install) · [Settings](#settings) · [With the Randomizer](#with-the-randomizer) · [Report a problem](#report-a-problem) · [Build it yourself](#build-it-yourself) · [Changes](CHANGELOG.md)
+[Watch the showcase](#watch-the-showcase) · [What it does](#what-it-does) · [Install](#install) · [Settings](#settings) · [With the Randomizer](#with-the-randomizer) · [With Parallel Worlds](#with-parallel-worlds) · [Report a problem](#report-a-problem) · [Build it yourself](#build-it-yourself) · [Changes](CHANGELOG.md)
 
 ## Watch the showcase
 
@@ -93,6 +93,13 @@ Both can be on together, with shuffled enemies and pots too.
 
 - The map leaves out the count of small keys, as they may have moved, and chests never show what is inside. "Show Randomizer Key Count" brings the count back, except with universal keys.
 - Start a new game file. A chest opened with an older version has already given the game's own item.
+
+## With Parallel Worlds
+
+Open Dungeons also runs with the Parallel Worlds hack, once your Triforge has it as a game version. Its rooms are joined by what is in them:
+
+- Rooms with a boss, small ones too, stay on their own.
+- Its dungeons have no map, so the HD dungeon map stays closed.
 
 ## Report a problem
 

@@ -16,7 +16,7 @@ public static class Cues
     public static void Before()
     {
         var m = Game.Memory;
-        if (m.main_module_index != Play || m.dungeon_room_index != Altar || m.player_is_indoors == 0)
+        if (Hack.On || m.main_module_index != Play || m.dungeon_room_index != Altar || m.player_is_indoors == 0)
             return;
         foreach (var s in Game.Actors.Sprites)
             if ((int)s.GameType == Agahnim && s.VarA == Speaker && s.AiState == Waiting && s.VarC == 0 && s.State == SpriteState.Active

@@ -15,7 +15,12 @@ public static class Floors
     private const int GameRooms = 0x128, FirstBank = 32, Banks = 8, LastBank = 0x7f;
 
     /// <summary>Boss rooms: with Link in one, nothing else shows. The game knows each by its number: they stay as they are.</summary>
-    public static readonly HashSet<int> Bosses = new() { 200, 51, 7, 32, 6, 90, 41, 144, 222, 164, 172, 13, 0x1c, 0x6c, 0x4d };
+    private static readonly HashSet<int> Bosses = new() { 200, 51, 7, 32, 6, 90, 41, 144, 222, 164, 172, 13, 0x1c, 0x6c, 0x4d };
+
+    /// <summary>A room with a boss.</summary>
+    public static bool IsBoss(int room, RoomDefinition d) => Hack.On ? Hack.HoldsBoss(d) : Bosses.Contains(room);
+
+    private static bool StaysApart(int room, RoomDefinition d) => Hack.On ? Hack.StaysApart(room, d) : Bosses.Contains(room) || Known.Contains(room);
 
     // Other rooms the game's code knows by number, for a scene, a puzzle or their music: they stay as they are.
     private static readonly HashSet<int> Known = new()
@@ -26,7 +31,10 @@ public static class Floors
     /// <summary>A floor that goes on over the edge of a room with no door there: which side (1 down, 3 right), from and to which of its tiles.</summary>
     public readonly record struct Gap(int Room, int Side, int From, int To);
 
-    public static readonly Gap[] Gaps =
+    /// <summary>None are known of a hack's rooms.</summary>
+    public static Gap[] Gaps => Hack.On ? Array.Empty<Gap>() : GamesGaps;
+
+    private static readonly Gap[] GamesGaps =
     {
         new(0xf9, 3, 7, 10), new(0x64, 3, 45, 52), new(0x72, 1, 19, 24), new(0x81, 3, 46, 54), new(0x73, 3, 39, 44), new(0x73, 1, 53, 58), new(0x74, 3, 39, 44),
         new(0x74, 1, 5, 10), new(0x74, 1, 21, 42), new(0x74, 1, 53, 58), new(0x75, 1, 13, 18), new(0x84, 3, 11, 32),
@@ -43,6 +51,9 @@ public static class Floors
     /// <summary>A set none of the game's is: the rats of the way under the throne room and the guards above it.</summary>
     public static void MakeSets()
     {
+        // (A hack's sets are other ones.)
+        if (Hack.On)
+            return;
         var sets = Game.Graphics.SpriteSets;
         var a = sets.Original(FirstRoomSet + 3);
         // (Not there yet.)
@@ -68,7 +79,7 @@ public static class Floors
     public static int Shared(IEnumerable<int> sets)
     {
         var all = sets.Distinct().ToList();
-        while (all.Count > 1)
+        while (all.Count > 1 && !Hack.On)
         {
             int i = Array.FindIndex(Pictures, p => all.Contains(p.A) && all.Contains(p.B) && (!Live || IsGames(p.A) && IsGames(p.B) && IsGames(p.Both)));
             if (i < 0)
@@ -83,7 +94,7 @@ public static class Floors
     public static List<FloorPlan> Find(Func<int, RoomDefinition> room)
     {
         var all = Enumerable.Range(0, GameRooms).ToDictionary(r => r, room);
-        var free = all.Keys.Where(r => !Bosses.Contains(r) && !Known.Contains(r) && IsPlain(all[r])).ToHashSet();
+        var free = all.Keys.Where(r => !StaysApart(r, all[r]) && IsPlain(all[r])).ToHashSet();
         // The sides of a room with a door on them; what is past one, when it can be joined.
         var sides = all.ToDictionary(p => p.Key, p => SidesOf(p.Key, p.Value));
         int Past(int r, int side)
