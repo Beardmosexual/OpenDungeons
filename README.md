@@ -107,7 +107,7 @@ You need Windows, the .NET 9 SDK, and Triforge set up with your own copy of the 
 
 Never share the `.triforge` folder: it holds your game data.
 
-Each published version has a tag here, such as `v2.0.22`. The published packages are built against version 14.3 of Triforge's modding API, so they also run on older versions of Triforge.
+Each published version is a commit here with its number in the name, such as "Beardmo's Open Dungeons 2.0.22". The published packages are built against version 14.3 of Triforge's modding API, so they also run on older versions of Triforge.
 
 ## License
 
