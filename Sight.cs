@@ -87,7 +87,8 @@ public sealed class Sight
         ushort At(int drawing, int i) => BitConverter.ToUInt16(data, (drawing >> 1) * 2 + i * 2);
 
         uint[] picture;
-        if (d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off)
+        // (Ganon's tower's highest room has nothing but black on its lower level.)
+        if (d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off || Tops.IsTowerRoom(room))
         {
             picture = With(_ => Painter.Nothing);
             if (d.Background == RoomBackground.Normal)

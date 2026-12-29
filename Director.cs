@@ -85,6 +85,8 @@ public sealed class Director
         _keys.Forget();
         if (_map == null)
             return;
+        (_goneRoom, _goneDark) = _placed && _active >= 0 ? (_map.Zones[_active].Room, _dark[_active]) : (-1, 0);
+        _gone = null;
         _map = null;
         _enemies.Clear();
         _doors.Clear();
@@ -326,9 +328,11 @@ public sealed class Director
         if (!_placed)
         {
             // Coming in by an entrance: the view opens on the room before Link can move.
-            _ox = (Game.Link.X + 8 & ~0x1ff) - _map.RoomX(m.dungeon_room_index);
-            _oy = (Game.Link.Y + 12 & ~0x1ff) - _map.RoomY(m.dungeon_room_index);
+            var (left, top) = Arriving(m);
+            (_ox, _oy) = (left - _map.RoomX(m.dungeon_room_index), top - _map.RoomY(m.dungeon_room_index));
         }
+        else
+            _gone = null;
         Locate();
         int room = _map.Original(m.dungeon_room_index);
         if (module == Play && _placed)
@@ -371,7 +375,7 @@ public sealed class Director
             var bodies = sparks.Length > 0 || _dark.Any(d => d > 0) || lamp.Flicker * lamp.InHand > 0
                 ? Bodies.Seen(_ox, _oy, _enemies.IsProbe, (x, y) => _map.ZoneAt((int)x, (int)y) is >= 0 and var z && _shown[z] > 0) : Array.Empty<Body>();
             _shade.Fires = Fires();
-            _shade.Draw(_map, _ox, _oy, _shown, _dark, _ways, _beams, _tops, _options.DarkTops, bodies, lamp, sparks, _placed ? new() : Left());
+            _shade.Draw(_map, _ox, _oy, _shown, _dark, _ways, _beams, _tops, _options.DarkTops, bodies, lamp, sparks, Behind(), _placed ? null : _gone, _goneDark);
         }
         else
             _shade.Clear();
@@ -449,10 +453,40 @@ public sealed class Director
         _placed = true;
     }
 
+    // The room he comes from while the view slides over, and how dark it was.
+    private (int X, int Y)? _gone;
+    private int _goneRoom = -1;
+    private float _goneDark;
+
+    // The rooms seen beside those of the floor while the view slides over: he may come from a floor, or from outside of any.
+    private List<(int, int, int)> Behind() => _placed ? new() : _gone is var (x, y) && _goneRoom >= 0 ? new() { (_goneRoom, x, y) } : Left();
+
+    // The top left of the room that is coming in. While the view slides from one room to the next, Link is still in the one he
+    // leaves, and the game's rooms are side by side as their numbers are.
+    private (int X, int Y) Arriving(GameMemory m)
+    {
+        const int Slides = 2, Side = 512, Across = 16, Down = 32;
+        int x = Game.Link.X + 8 & ~(Side - 1), y = Game.Link.Y + 12 & ~(Side - 1), room = _map.Original(m.dungeon_room_index);
+        if (m.main_module_index != Play || m.submodule_index != Slides || room < 0)
+            return (x, y);
+        int dx = (room % Across - x / Side + Across / 2 & Across - 1) - Across / 2, dy = (room / Across - y / Side + Down / 2 & Down - 1) - Down / 2;
+        if (Math.Abs(dx) + Math.Abs(dy) != 1)
+            return (x, y);
+        _gone = (x, y);
+        return (x + dx * Side, y + dy * Side);
+    }
+
     private void Locate()
     {
         int before = _active;
-        _here = _map.ZoneAt(Game.Link.X + 8 - _ox, Game.Link.Y + 12 - _oy);
+        int x = Game.Link.X + 8 - _ox, y = Game.Link.Y + 12 - _oy;
+        if (!_placed && _gone != null)
+        {
+            // Not there yet: the part of it he comes into.
+            int room = Game.Memory.dungeon_room_index;
+            (x, y) = (Math.Clamp(x, _map.RoomX(room), _map.RoomX(room) + 511), Math.Clamp(y, _map.RoomY(room), _map.RoomY(room) + 511));
+        }
+        _here = _map.ZoneAt(x, y);
         if (_here >= 0 && (_active < 0 || !_inDoorway))
             _active = _here;
         if (_active != before && _active >= 0)

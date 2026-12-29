@@ -96,9 +96,10 @@ public sealed class Shade
     /// <paramref name="tops"/>: the walls' tops, <paramref name="shadeTops"/>: they are dark.
     /// </summary>
     public void Draw(FloorMap map, int originX, int originY, float[] shown, float[] dark, float[] ways, Beams beams, Tops tops, bool shadeTops,
-                     Body[] bodies, Lamp lamp, Spark[] sparks, List<(int Room, int X, int Y)> rooms)
+                     Body[] bodies, Lamp lamp, Spark[] sparks, List<(int Room, int X, int Y)> rooms, (int X, int Y)? gone = null, float goneDark = 0)
     {
         _rooms = rooms;
+        (_gone, _goneDark) = (gone, goneDark);
         (_map, _ox, _oy, _shown, _dark, _ways, _still) = (map, originX, originY, shown, dark, ways, lamp);
         (_on, _new) = (true, true);
         _hudDown = HudDown();
@@ -112,7 +113,7 @@ public sealed class Shade
         int x0 = _view.X - originX, y0 = _view.Y - originY, x1 = x0 + _view.Width, y1 = y0 + _view.Height;
         for (int qy = Math.Max(y0 - Margin, 0) >> 8; qy < map.Height * 2 && qy * 256 < y1 + Margin; qy++)
             for (int qx = Math.Max(x0 - Margin, 0) >> 8; qx < map.Width * 2 && qx * 256 < x1 + Margin; qx++)
-                if (IsBlack(map.ZoneAt(qx * 256, qy * 256)))
+                if (IsBlack(map.ZoneAt(qx * 256, qy * 256)) && !IsGone(qx, qy))
                     Black(qx * 256, qy * 256, x0 - Margin, y0 - Margin, x1 + Margin, y1 + Margin);
     }
 
@@ -201,13 +202,19 @@ public sealed class Shade
         // The room he comes from, while the view goes over.
         foreach (var (room, x, y) in _rooms)
             for (int q = 0; q < 4 && _tops != null; q++)
-                TopsOf(room, q, x + (q & 1) * 256 - _ox, y + (q >> 1) * 256 - _oy, 0);
+                TopsOf(room, q, x + (q & 1) * 256 - _ox, y + (q >> 1) * 256 - _oy, _goneDark);
         int x0 = _view.X - _ox, y0 = _view.Y - _oy, x1 = x0 + _view.Width, y1 = y0 + _view.Height;
         for (int qy = Math.Max(y0, 0) >> 8; qy < _map.Height * 2 && qy * 256 < y1 && _tops != null; qy++)
             for (int qx = Math.Max(x0, 0) >> 8; qx < _map.Width * 2 && qx * 256 < x1; qx++)
                 if (_map.ZoneAt(qx * 256, qy * 256) is var z && !IsBlack(z))
                     TopsOf(_map.Zones[z].Room, (qx & 1) | (qy & 1) << 1, qx * 256, qy * 256, _dark[z]);
         Bare();
+        if (_gone is var (goneX, goneY) && _goneDark > 0)
+        {
+            int l = Math.Max(goneX - _ox, x0 & ~7), t = Math.Max(goneY - _oy, y0 & ~7), r = Math.Min(goneX - _ox + 512, x1 + 7 & ~7), b = Math.Min(goneY - _oy + 512, y1 + 7 & ~7);
+            if (r > l && b > t)
+                _patches.Add(new Patch(l, t, r - l, b - t, _goneDark));
+        }
         for (int qy = Math.Max(y0, 0) >> 8; qy < _map.Height * 2 && qy * 256 < y1; qy++)
             for (int qx = Math.Max(x0, 0) >> 8; qx < _map.Width * 2 && qx * 256 < x1; qx++)
             {
@@ -618,6 +625,12 @@ public sealed class Shade
                 _patches.Add(new Patch(start, y, right - start, y1 - y, run, light));
         }
     }
+
+    // The room he comes from while the view slides over: it stays in sight, as dark as it was.
+    private (int X, int Y)? _gone;
+    private float _goneDark;
+
+    private bool IsGone(int qx, int qy) => _gone is var (x, y) && qx * 256 + _ox - x is >= 0 and < 512 && qy * 256 + _oy - y is >= 0 and < 512;
 
     private bool IsBlack(int zone) => zone < 0 || _shown[zone] <= 0;
 

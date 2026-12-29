@@ -34,6 +34,8 @@ public sealed class Doorway
     /// <summary>It starts closed and something opens it: a key, a bomb, a sword.</summary>
     public bool Lock;
     public readonly List<Face> Faces = new();
+    /// <summary>Doors in its place that the room marks as another kind of way, so they are no faces of it.</summary>
+    public readonly List<Face> Marked = new();
     /// <summary>The zones a shutter on it faces, by the rooms' lists.</summary>
     public readonly HashSet<int> Shutters = new();
 
@@ -150,6 +152,9 @@ public sealed class FloorMap
         }
         foreach (int r in plan.Rooms)
             AddDoorways(r, rooms[r]);
+        // (What is only marked in one room may be a plain door in the next, which makes the way.)
+        foreach (int r in plan.Rooms)
+            AddMarked(r, rooms[r]);
         foreach (var gap in Floors.Gaps.Where(g => plan.Rooms.Contains(g.Room)))
             AddGap(gap);
         foreach (int r in plan.Rooms)
@@ -256,6 +261,18 @@ public sealed class FloorMap
                     way.Shutters.Add(side is 0 or 2 ? a : b);   // an inner wall's has a face on each side
             }
             way.Faces.Add(new Face(room, side, place, door.Type));
+        }
+    }
+
+    private void AddMarked(int room, RoomDefinition d)
+    {
+        foreach (var door in d.Doors.SelectMany(l => l))
+        {
+            int side = (int)door.Side & 3, place = Math.Min(door.Position, 11);
+            var (x, y, vertical, outer) = Spot(room, side, place);
+            var way = outer ? Doorways.Find(w => w.X == x && w.Y == y && w.Vertical == vertical) : null;
+            if (way != null && !way.Faces.Exists(f => f.Room == room))
+                way.Marked.Add(new Face(room, side, place, door.Type));
         }
     }
 

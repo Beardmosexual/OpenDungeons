@@ -190,37 +190,84 @@ public sealed class Doors
 
     // A way between two rooms may be a door on the upper level in one and on the lower in the other. The game takes Link through
     // such a wall between two rooms, on the level he is on; on a joined floor he has to walk, and the far door is wall to him.
-    // So the wall of the level a door is not on is open there while he comes through, and shut again once he is in the room, as
+    // So the wall of either level is open in the door's place while he comes through, and shut again once he is in the room, as
     // in the game: from there it lets him through on the door's own level only, and only while the door is open.
-    private static void MendLevels(FloorMap map, int room, bool open, int x, int y)
+    private void MendLevels(FloorMap map, int room, bool open, bool inDoorway, int x, int y)
     {
         const byte Wall = 1, Way = 0x80;
         if (!Hack.On)
             return;   // the original game's few are all walked on the lower level
+        if (!_lanes.TryGetValue((map, room), out var opened))
+            _lanes[(map, room)] = opened = new HashSet<int>();
         var tiles = Game.Memory.dung_bg2_attr_table;
         foreach (var way in map.Doorways)
         {
-            if (!way.Outer || way.Faces.Count != 2 || way.Faces[0].Lower == way.Faces[1].Lower)
+            if (!way.Outer)
                 continue;
-            var face = way.Faces[0].Room == room ? way.Faces[0] : way.Faces[1];
-            if (face.Room != room || FloorMap.IsLock(face.Type))
+            var own = way.Faces.FindAll(f => f.Room == room);
+            if (own.Count == 0)
+                own = way.Marked.FindAll(f => f.Room == room);
+            if (own.Count == 0 || own.Exists(f => FloorMap.IsLock(f.Type) && !FloorMap.IsMark(f.Type)))
                 continue;
-            // (Not while any of him is in it.)
-            bool lane = open || Math.Abs(way.X - x) < Reach && Math.Abs(way.Y - y) < Reach;
-            byte through = (byte)(Way + (face.Side < 2 ? 0 : 1) + (face.Lower ? 0 : 4));
+            var face = own[0];
+            // (Not shut while any of him is in it. Opened from inside too when the two doors are on different levels; else one on
+            // the other level is none for him.)
+            bool near = inDoorway || Math.Abs(way.X - x) < Reach && Math.Abs(way.Y - y) < Reach;
+            bool opens = open || near && way.Faces.Exists(f => f.Lower) && way.Faces.Exists(f => !f.Lower);
             foreach (int cell in Lane(face))
-            {
-                int at = cell + (face.Lower ? 0 : Painter.Level);
-                if (lane && tiles[at] is >= 1 and <= 3)
-                    tiles[at] = through;
-                else if (!lane && tiles[at] == through)
-                    tiles[at] = Wall;
-            }
+                for (int level = 0; level < 2; level++)
+                {
+                    int at = cell + level * Painter.Level;
+                    byte through = (byte)(Way + (face.Side < 2 ? 0 : 1) + level * 4);
+                    if (opens && tiles[at] is >= 1 and <= 3)
+                    {
+                        tiles[at] = through;
+                        opened.Add(at);
+                    }
+                    else if (!opens && !near && opened.Remove(at) && tiles[at] == through)
+                        tiles[at] = Wall;
+                }
         }
     }
 
+    // The walls MendLevels has open, by their tiles, for each room.
+    private readonly Dictionary<(FloorMap Map, int Room), HashSet<int>> _lanes = new();
+
     // How near the line between two rooms he may still be in the wall.
     private const int Reach = 72;
+
+    // For reports: what is in his way when he keeps walking against a way between two rooms and does not move. Once for each.
+    private void TellStuck(FloorMap map, int room, Zone zone, int x, int y)
+    {
+        const int Long = 45, Beside = 12, Before = 48;
+        var m = Game.Memory;
+        int pad = m.joypad1H_last & 15;
+        if (m.submodule_index != 0 || pad is not (1 or 2 or 4 or 8) || (x, y) != _stood)
+        {
+            _stood = (x, y);
+            _pushed = 0;
+            return;
+        }
+        if (++_pushed != Long)
+            return;
+        bool vertical = pad is 4 or 8;
+        int sign = pad is 1 or 4 ? 1 : -1;
+        var way = map.Doorways.Find(w => w.Outer && w.Vertical == vertical
+            && Math.Abs(vertical ? w.X - x : w.Y - y) < Beside && sign * (vertical ? w.Y - y : w.X - x) is > -Before and < Before);
+        if (way == null || !_told.Add((map, way)))
+            return;
+        string Faces(List<Face> faces) => string.Join(" ", faces.Select(f => $"{f.Room:x}:{f.Side}/{f.Position}/{f.Type:x}"));
+        string Tiles(int level) => string.Join(" ", way.Faces.Concat(way.Marked).Where(f => f.Room == room).Take(1).SelectMany(Lane)
+            .Select(c => m.dung_bg2_attr_table[c + level * Painter.Level].ToString("x")));
+        var rules = map.Rules[room];
+        _log($"no way through at {way.X},{way.Y}: Link {x},{y} level {m.link_is_on_lower_level}, room {room:x} section {zone?.Section} of {zone?.Room:x}, "
+            + $"doors {Faces(way.Faces)}, marked {Faces(way.Marked)}, tags {rules.Tag1:x} {rules.Tag2:x}, shutters {m.dung_flag_trapdoors_down}, "
+            + $"upper {Tiles(0)}, lower {Tiles(1)}");
+    }
+
+    private (int X, int Y) _stood;
+    private int _pushed;
+    private readonly HashSet<(FloorMap, Doorway)> _told = new();
 
     // The way through an outer door, from the door's inner edge to the edge of the room, as wide as he is.
     private static IEnumerable<int> Lane(Face face)
@@ -280,7 +327,8 @@ public sealed class Doors
     {
         var m = Game.Memory;
         MendTraps(painter);
-        MendLevels(map, room, zone == null || zone.Room != room || inDoorway || !settled, x, y);
+        MendLevels(map, room, zone == null || zone.Room != room || !settled, inDoorway, x, y);
+        TellStuck(map, room, zone, x, y);
         if (MoveSecondFaces(room))
             return;
         if (_wait > 0)

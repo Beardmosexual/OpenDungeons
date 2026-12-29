@@ -28,8 +28,16 @@ public static class Solids
     /// <summary>A map of tiles by their behaviors, told apart.</summary>
     public static void Sort(Span<byte> kinds, int side)
     {
+        // The far half of a slanted wall's face, if the wall goes on behind it: a thin one must not let light through.
+        const byte SlantBehind = 0x18, SlantLast = 0x1b;
+        var far = new List<int>();
+        for (int i = 0; i < kinds.Length; i++)
+            if (kinds[i] is >= SlantBehind and <= SlantLast && (kinds[i] & 1) * 2 - 1 is var way && i % side + way is var x && (x < 0 || x >= side || kinds[i + way] is >= 0x01 and <= 0x03))
+                far.Add(i);
         for (int i = 0; i < kinds.Length; i++)
             kinds[i] = Kind(kinds[i]);
+        foreach (int i in far)
+            kinds[i] = Front;
         FindLow(kinds, side);
     }
 
@@ -85,9 +93,9 @@ public static class Solids
     // Walls and closed doors; chests, pots, bushes, signs, blocks, pegs and torches are low. Not pits, water, ledges, stairs.
     private static byte Kind(byte tile) => tile switch
     {
-        0x04 => Front,
+        0x04 or >= 0x10 and <= 0x13 => Front,   // straight, slanted (0x18 to 0x1b are behind those)
         0x27 or 0x67 or >= 0x50 and <= 0x5d or >= 0x70 and <= 0x7f or >= 0xc0 and <= 0xcf => Low,
-        >= 0x01 and <= 0x03 or >= 0x10 and <= 0x13 or >= 0x18 and <= 0x1b or 0x26 or 0x43 or 0x46 or >= 0x6c and <= 0x6f or >= 0xf0 => Wall,
+        >= 0x01 and <= 0x03 or >= 0x18 and <= 0x1b or 0x26 or 0x43 or 0x46 or >= 0x6c and <= 0x6f or >= 0xf0 => Wall,
         _ => Free,
     };
 
