@@ -1,8 +1,12 @@
 # Changes
 
+## 2.0.27
+
+The HD dungeon map shows the crystal switches, red or blue as they are at that moment, in the rooms Link has been in. The colored blocks on it go up and down with them, as before.
+
 ## 2.0.26
 
-A small surprise that shows up on some of Link's deaths. The game goes on from there as always.
+A small surprise, for you to find while you play.
 
 ## 2.0.25
 

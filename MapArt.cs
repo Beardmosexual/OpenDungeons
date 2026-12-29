@@ -111,8 +111,13 @@ public sealed class MapArt
 
     public bool Knows(MapRoom room) => _shapes.ContainsKey((room.Room, room.Quarters));
 
-    /// <summary>A room's picture as it is now.</summary>
-    public uint[] Now(int room, int kept) => _sight.Of(room, kept & Everything, Game.Memory.orange_blue_barrier_state != 0, null, null, Other(room));
+    /// <summary>A room's picture as it is now, with its crystal switches.</summary>
+    public uint[] Now(int room, int kept)
+    {
+        var picture = _sight.Of(room, kept & Everything, Game.Memory.orange_blue_barrier_state != 0, null, null, Other(room));
+        Dwellers.AddSwitches(room, picture);
+        return picture;
+    }
 
     // In a dark room the light of the lantern is an object like the others, on a layer of its own: it is left out. A floor that moves
     // is drawn over the walls, and is put under them.

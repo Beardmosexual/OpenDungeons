@@ -26,7 +26,7 @@ public sealed class Dwellers
     private static readonly HashSet<int> Flames = new() { 0x15, 0x5b, 0x5c, 0x7e, 0x7f, 0x80 };
 
     private readonly Func<int, int, bool> _isDead;
-    private readonly Dictionary<ModImage, ModImage> _blue = new();
+    private static readonly Dictionary<ModImage, ModImage> s_blue = new();
     private int _clock;
 
     private readonly Options _options;
@@ -128,10 +128,30 @@ public sealed class Dwellers
         }
     }
 
+    /// <summary>Puts a room's crystal switches into a picture of it (a room a side), red or blue as they are now.</summary>
+    public static void AddSwitches(int room, uint[] picture)
+    {
+        const int Side = Sight.Side;
+        foreach (var p in Floors.Now(room).Sprites.Where(p => p.Type == Switch && !p.IsKeyDrop && p.B1 < Unseen))
+        {
+            if (Game.Sprites[(SpriteId)Switch].Pictures.Frame(0, 2) is not { } frame)
+                return;
+            var image = Game.Memory.orange_blue_barrier_state != 0 ? Blue(frame.Image) : frame.Image;
+            var pixels = image.GetPixels();
+            int left = p.X * 16 - frame.OriginX, top = p.Y * 16 - frame.OriginY;
+            for (int i = 0; i < image.Width * image.Height; i++)
+            {
+                int x = left + i % image.Width, y = top + i / image.Width;
+                if (pixels[i] >> 24 >= 128 && x is >= 0 and < Side && y is >= 0 and < Side)
+                    picture[y * Side + x] = pixels[i] | 0xff000000;
+            }
+        }
+    }
+
     private ModImage One(ModImage bar, int i) => _flames[i - 1] ??= bar.Crop(0, bar.Height - i * BarStep, BarStep, BarStep);
     private readonly ModImage[] _flames = new ModImage[BarLength];
 
     // What is red in it, not orange, is blue.
-    private ModImage Blue(ModImage red) => _blue.TryGetValue(red, out var blue) ? blue
-        : _blue[red] = red.Recolor(c => (c & 0xff) > (c >> 16 & 0xff) && (c >> 16 & 0xff) >= (c >> 8 & 0xff) ? c & 0xff00ff00 | (c & 0xff) << 16 | c >> 16 & 0xff : c);
+    private static ModImage Blue(ModImage red) => s_blue.TryGetValue(red, out var blue) ? blue
+        : s_blue[red] = red.Recolor(c => (c & 0xff) > (c >> 16 & 0xff) && (c >> 16 & 0xff) >= (c >> 8 & 0xff) ? c & 0xff00ff00 | (c & 0xff) << 16 | c >> 16 & 0xff : c);
 }
