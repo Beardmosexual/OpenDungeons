@@ -146,7 +146,8 @@ public sealed class Doors
     // A door that shuts behind Link for good (0x48, 0x4a) has two faces: a plain one and a shutter. In a room made by a mod
     // the game draws both open, but on the upper level only, and that is where their way through is too: Link is stopped by
     // the wall under it, and a shutter that goes down is not seen. Here they are put as in the game's own rooms: on the
-    // lower level, with what is over Link in them left on the upper one. All of them are in side walls.
+    // lower level, with what is over Link in them left on the upper one. The game's are all in side walls; a hack has them
+    // in the others too (see MendTrap).
     private static void MendTraps(Painter painter)
     {
         const int Plain = 0x40, Shutter = 0x44, Lower = 0x2000, Long = 8, Side = 64, Half = 32, Wide = 3, High = 4;
@@ -156,11 +157,16 @@ public sealed class Doors
         for (int i = 0; i < 16; i++)
         {
             int at = m.Get_dung_door_tilemap_address(i), side = m.Get_dung_door_direction(i) & 3;
-            if (at == 0 || (at & Lower) != 0 || side < 2 || (m.Get_door_type_and_slot(i) & 0xfe) is not (Plain or Shutter))
+            if (at == 0 || (at & Lower) != 0 || (m.Get_door_type_and_slot(i) & 0xfe) is not (Plain or Shutter))
                 continue;
             m.Set_dung_door_tilemap_address(i, (ushort)(at | Lower));
             // Open, as they are drawn: the shutter goes down as any other.
             m.dung_door_opened_incl_adjacent |= (ushort)(0x8000 >> i);
+            if (side < 2)
+            {
+                MendTrap(painter, at / 2, side == 0);
+                continue;
+            }
             int corner = at / 2, start = corner / Half * Half, from = side == 2 ? start : corner + 1;
             for (int row = 1; row <= 2; row++)
                 for (int x = 0; x < Long; x++)
@@ -180,6 +186,36 @@ public sealed class Doors
                     painter.Set(x + row * Side, (ushort)(Painter.Get(x + row * Side) | Over));
             }
         }
+    }
+
+    // The same in a wall to the north or south: two rows of the door go down a level, the third is its arch, over Link.
+    private static void MendTrap(Painter painter, int corner, bool north)
+    {
+        const int Side = 64, Wide = 4, Lane = 1, Rows = 64, Deep = 8, Arched = 7, Over = 0x2000, Number = 0x3ff;
+        const byte Through = 0x84;
+        int column = corner % Side, row = corner / Side, arch = north ? row : row + 3, away = north ? -1 : 1;
+        for (int k = 1; k <= 2; k++)
+            for (int x = 0; x < Wide; x++)
+            {
+                int cell = (row + k) * Side + column + x;
+                painter.Set(Painter.Level + cell, Low(Painter.Get(cell)));
+                painter.Set(cell, Painter.Nothing);
+            }
+        // The arch, and the wall from there on, are over him.
+        for (int k = 0; k < Arched && arch + k * away is >= 0 and < Rows; k++)
+            for (int x = 0; x < Wide; x++)
+            {
+                int cell = (arch + k * away) * Side + column + x;
+                painter.Set(cell, (ushort)(Low(Painter.Get(cell)) | Over));
+            }
+        // The way through, half as long as the wall is thick.
+        int first = north ? row + 2 : row + 1;
+        for (int k = 0; k < Deep + (north ? 2 : 0) && first + k * away is >= 0 and < Rows; k++)
+            for (int x = Lane; x <= Lane + 1; x++)
+                Game.Memory.dung_bg2_attr_table[Painter.Level + (first + k * away) * Side + column + x] = Through;
+
+        // The frame's tiles as the game has them for a door on the lower level.
+        static ushort Low(ushort tile) => (ushort)(tile & ~Number | (tile & Number) switch { 0x18 => 0x0d, 0x88 => 0x2c, 0x89 => 0x2d, var other => other });
     }
 
     // The two kinds the game's shutters' move is for.

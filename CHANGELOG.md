@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.30
+
+In the Parallel Worlds hack, a door that shuts behind Link lets him through first, as in the room before its Sanctuary. In a joined room it stopped him like a wall when it was at the top or bottom of a room.
+
 ## 2.0.29
 
 With "Dark wall tops" on, the tops of the pillars in the walls are dark too, with a soft edge, in the rooms and on the HD dungeon map.
