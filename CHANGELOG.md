@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.34
+
+Floors with star tiles start over when Link comes back into the room, as in the original, for instance in Ganon's Tower. In a joined room their holes stayed switched.
+
 ## 2.0.33
 
 Link's lantern lights slanted walls too, as in the old man's cave. When Link goes from a dark room to the next and the view slides over, both rooms stay as dark as they are; the new one no longer shows fully bright until the view stops. The HD dungeon map shows the room where Link fights Agahnim in Ganon's Tower; it was plain black there. In Parallel Worlds, more doors between two rooms let Link through when the door is on another level in the next room; if one still keeps Link out, a bug report now says which doors they are.

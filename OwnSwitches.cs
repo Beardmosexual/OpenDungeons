@@ -75,6 +75,9 @@ public sealed class OwnSwitches : Behavior
         ShowStars.Invoke(null, null);
     }
 
+    /// <summary>The room has star tiles, which change where its holes are.</summary>
+    public static bool HasStars(RoomRules rules) => FirstHoles.ContainsKey(rules.Tag1) || FirstHoles.ContainsKey(rules.Tag2);
+
     /// <summary>Link left the floor.</summary>
     public void Forget() => (_map, _room) = (null, -1);
 
