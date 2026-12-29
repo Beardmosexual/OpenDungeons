@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.38
+
+Laser beams light up what's around them along their whole length, from eyes, statues and Blind. The sparks that run along walls glow too, orange and blue like themselves, and throw no shadow any more. Hammer pegs and the blocks of the crystal switches block light only with the part that stands up, and only while they are up. Light on a lower floor is seen through a grating above it.
+
 ## 2.0.37
 
 In dark rooms, the light of the lantern, of fires and of spells only ever adds to what other lights give. Where two crossed, as in the dark maze of the Palace of Darkness, dark patches showed. A lit torch throws no shadow any more.

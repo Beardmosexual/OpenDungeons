@@ -10,7 +10,21 @@ public static class Solids
     /// <summary>The ways down to a lower floor, for Link's lamp: a ledge to jump off, the wall's face below it, and where the level
     /// below is seen. To any other light (<see cref="Plain"/>) the face is a wall, and the others are free.</summary>
     public const byte Ledge = 5, Face = 6, Below = 7;
-    public static byte Plain(byte kind) => kind switch { Face => Wall, Ledge or Below => Free, _ => kind };
+    public static byte Plain(byte kind) => kind switch { Face => Wall, Ledge or Below or Pit => Free, >= Raised => Low, _ => kind };
+    /// <summary>A quarter of a hammer's peg or of a block that a crystal switch raises: only its middle stands up, the rest is floor.
+    /// One more to the right, two more below.</summary>
+    public const byte Raised = 8;
+    /// <summary>The black of a pit: free, and nothing there to be lit.</summary>
+    public const byte Pit = 12;
+    /// <summary>What such a tile is at a place in it: its middle is <see cref="Raised"/>.</summary>
+    public static byte Within(byte kind, int x, int y)
+    {
+        const int Left = 3, Right = 13, Bottom = 13;
+        if (kind is < Raised or Pit)
+            return kind;
+        (x, y) = ((x & 7) + (kind & 1) * 8, (y & 7) + (kind & 2) * 4);
+        return x is >= Left and < Right && y < Bottom ? Raised : Free;
+    }
     /// <summary>They are in the way of light; else it goes on through all of them.</summary>
     public static bool Block { get; set; } = true;
 
@@ -60,6 +74,29 @@ public static class Solids
         for (int i = 0; i < layer; i++)
             if (tiles[i] == 0x1c && kinds[layer + i] != Wall)
                 kinds[i] = Below;
+    }
+
+    /// <summary>Indoors, after <see cref="SortLevels"/>: finds what is black in the pits. <paramref name="tiles"/>: the behaviors, <paramref name="tile"/>: a tile as it is drawn.</summary>
+    public static void FindPits(ReadOnlySpan<byte> tiles, Span<byte> kinds, Func<int, ushort> tile)
+    {
+        const int Number = 0x3ff, Falls = 0x20, Black = 0x1e9, Corner = 0x045, Edge = 0x06c, Side = 0x07a;
+        for (int i = 0; i < kinds.Length; i++)
+            if (tiles[i] == Falls && kinds[i] == Free && (tile(i) & Number) is Black or Corner or Edge or Side)
+                kinds[i] = Pit;
+    }
+
+    /// <summary>Indoors, after <see cref="Sort"/>: finds the pegs and blocks that are up. <paramref name="tile"/>: a tile as it is drawn.</summary>
+    public static void FindRaised(Span<byte> kinds, int side, Func<int, ushort> tile)
+    {
+        const int Number = 0x3ff, Flipped = 0x4000, Peg = 0x1cd, Blue = 0x1d0, Red = 0x1d4;
+        for (int i = 0; i < kinds.Length - side - 1; i++)
+        {
+            if (kinds[i] != Low || kinds[i + 1] != Low || kinds[i + side] != Low || kinds[i + side + 1] != Low)
+                continue;
+            int word = tile(i), number = word & Number;
+            if (number is Blue or Red || number == Peg && (word & Flipped) == 0)
+                (kinds[i], kinds[i + 1], kinds[i + side], kinds[i + side + 1]) = (Raised, Raised + 1, Raised + 2, Raised + 3);
+        }
     }
 
     // A wall two tiers high with nothing but rock behind it: its face goes on to the upper tier's edge, and is lit up to there.
@@ -241,6 +278,8 @@ public static class Solids
         float step = length / steps;
         bool clear = false, roofed = false, jumped = false, atLedge = false;
         float lower = 0;   // how far it has come on a lower floor
+        // (Pegs and blocks are of one height: a shadow behind one does not reach the top of the next.)
+        bool top = at(to.X, to.Y) == Raised;
         for (int i = 0; i <= steps; i++)
         {
             float k = i / (float)steps;
@@ -261,6 +300,8 @@ public static class Solids
                 atLedge = false;
                 lower = jumped ? lower + step : 0;
             }
+            if (top && kind == Raised)
+                kind = Free;
             kind = Plain(kind);
             clear |= kind is Free or Under || length * k > 12;
             if (!clear)

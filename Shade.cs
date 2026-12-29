@@ -28,9 +28,10 @@ public sealed class Shade
         Glow.Fairy => (84, 58, 74),
         Glow.Blast => (112, 82, 40),
         Glow.Blade => (44, 72, 108),
+        Glow.Star => (26, 44, 112),
         _ => (66, 46, 18),
     };
-    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Magic, Glow.Bolt, Glow.Fairy, Glow.Blast, Glow.Blade };
+    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Magic, Glow.Bolt, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star };
     // How much of that there is left in the full dark, where they make things seen as well.
     private const float InDark = 0.45f;
     // A black tile, on a grid fixed on the floor: the game's motion smoothing takes two of one picture less than 33 pixels
@@ -287,7 +288,14 @@ public sealed class Shade
         if (cx < 0 || cy < 0 || cx >= Across || cy >= Across)
             return 0;
         ref float known = ref (_fields[index] ??= new float[Across * Across])[cy * Across + cx];
-        return known > 0 ? known - 1 : (known = 1 + Reaching(index, x, y, -1)) - 1;
+        return known > 0 ? known - 1 : (known = 1 + (IsPit(_sparks[index].Level, x, y) ? 0 : Reaching(index, x, y, -1))) - 1;
+    }
+
+    // Nothing is lit in the black of a pit.
+    private bool IsPit(int level, float x, float y)
+    {
+        byte kind = _at(level, x, y);
+        return kind == Solids.Pit || kind == Solids.Below && _at(1, x, y) == Solids.Pit;
     }
 
     private float Reaching(int index, float x, float y, int skip)
@@ -302,11 +310,14 @@ public sealed class Shade
 
     private float SparksAt(float x, float y, Glow of)
     {
-        float light = 0;
+        float light = 0, beam = 0;
         for (int i = 0; i < _sparks.Length; i++)
             if ((_sparks[i].Of & of) != 0)
-                light = Light.Add(light, Math.Min(1, SparkAt(i, x, y)));
-        return light;
+            {
+                float one = Math.Min(1, SparkAt(i, x, y)) * _sparks[i].Share(of, x, y);
+                (light, beam) = _sparks[i].Bead ? (light, Math.Max(beam, one)) : (Light.Add(light, one), beam);
+            }
+        return Light.Add(light, beam);
     }
 
     // Takes the shade of a wall's top off the flames in front of it.
@@ -359,7 +370,9 @@ public sealed class Shade
                 if (b.Level >= _sparks[i].Level && Math.Abs(b.X - _sparks[i].X) < _sparks[i].Reach + 20 && Math.Abs(b.Y - _sparks[i].Y) < _sparks[i].Reach + 20)
                 {
                     int index = i;
-                    Shine(b, face, _sparks[i].X, _sparks[i].Y, x => Reaching(index, x, b.Y, b.Slot), _sparks[i].Of);
+                    foreach (var of in Colors)
+                        if ((_sparks[i].Of & of) != 0)
+                            Shine(b, face, _sparks[i].X, _sparks[i].Y, x => Reaching(index, x, b.Y, b.Slot) * _sparks[index].Share(of, x, b.Y), of);
                 }
             int zone = _map?.ZoneAt((int)b.X, (int)b.Y) ?? -1;
             if (zone < 0 || _dark[zone] <= 0)

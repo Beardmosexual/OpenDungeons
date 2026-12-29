@@ -4,16 +4,28 @@ namespace OpenInteriors;
 
 /// <summary>What a light on something comes from. All but the first two are attacks, by their color.</summary>
 [Flags]
-public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Magic = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, All = 511 }
+public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Magic = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, All = 1023 }
 
-/// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches.</summary>
-public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach);
+/// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches, whether it is one of a beam's many: those are one light together.</summary>
+public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false)
+{
+    /// <summary>How much of it is of a color at a place. A fire that is a star too is drawn in the two colors by turns, too fast
+    /// for a light: its own has both at once, the fire's by it and the star's around that.</summary>
+    public float Share(Glow of, float x, float y)
+    {
+        const float Inner = 0.15f, Outer = 0.65f, Strong = 1.4f;
+        if (Of != (Glow.Fire | Glow.Star) || (of & Of) == Of)
+            return 1;
+        float star = Math.Clamp((MathF.Sqrt((x - X) * (x - X) + (y - Y) * (y - Y)) / Reach - Inner) / (Outer - Inner), 0, 1);
+        return of == Glow.Star ? star * Strong : 1 - star;
+    }
+}
 
 /// <summary>The fire and the magic in the air, each with a small light around it that comes up and goes out in a few frames.</summary>
 public sealed class Sparks
 {
     /// <summary>The most at once: the nearest to the middle of the picture.</summary>
-    public const int Most = 16;
+    public const int Most = 24;
     // Two of one kind closer than this are one light: a stream of flames.
     private const int Close = 18;
     private const float In = 1 / 4f, Out = 1 / 8f;
@@ -21,7 +33,7 @@ public sealed class Sparks
     private const int FirstSprite = 1, FirstAncilla = 17, Slots = 16, Weapons = 10, Trails = 30, SnakeTail = 1;
 
     // A silver arrow's glow, and the light where it hits.
-    private const int ArrowReach = 18, BurstReach = Light.SparkLength / 2, SparkleReach = 14;
+    private const int ArrowReach = 18, BeamReach = 32, BurstReach = Light.SparkLength / 2, SparkleReach = 14;
     // An explosion's, a boss's many or an enemy's bomb.
     private const int BombReach = 72, SmallReach = 56;
     private const float Burst = 2;
@@ -46,6 +58,8 @@ public sealed class Sparks
     {
         0x55 => s.Invincible ? Glow.Fire : 0,                            // a fireball, or the zora itself
         0x70 or 0x7e or 0x7f or 0x80 or 0x87 => Glow.Fire,               // the Helmasaur King's, fire bars, fire snakes, a kodongo's
+        0x5b or 0x5c => Glow.Fire | Glow.Star,                                // what runs along the walls: orange and blue by turns
+        0xce => s.VarA >= 0x80 ? Glow.Fire : 0,                          // Blind's laser, or Blind
         0x61 => s.VarC != 0 ? Glow.Fire : 0,                             // a beamos' laser, or the beamos
         >= 0x95 and <= 0x98 => s.VarA != 0 ? Glow.Fire : 0,              // an eye's laser, or the eye
         0x9b => s.VarC != 0 ? Glow.Magic : 0,                            // a wizzrobe's beam, or the wizzrobe
@@ -93,10 +107,15 @@ public sealed class Sparks
         _ => 0,
     };
 
+    // Link cannot move for a moment, but it is still the same place: something in the room changes, or he climbs out of a pit.
+    private static bool Stays(GameMemory m) => (m.main_module_index, m.submodule_index) is (0x07, 0x03 or 0x04 or 0x05 or 0x09 or 0x14 or 0x16 or 0x17) or (0x09, 0x2a);
+
     /// <summary>Once a frame. <paramref name="shown"/>: the game is on the floor or outdoors, not in a menu's place.</summary>
     public void Step(bool shown)
     {
         _beat++;
+        if (!shown && Stays(Game.Memory))
+            return;
         if (!shown)
         {
             _lit.Clear();
@@ -133,6 +152,10 @@ public sealed class Sparks
                 for (int ball = 1; ball <= 4; ball++)
                     Set(500 + s.Slot * 4 + ball, s.X + 8 + (int)(Math.Sin(turn) * 16 * ball), s.Y + 8 + (int)(Math.Cos(turn) * 16 * ball), Glow.Fire, s.Floor, thing);
             }
+            else if (type == Statue && s.VarC == 1)
+                StatueBeam(m, s);
+            else if (type is Statue or >= 0x95 and <= 0x98 or 0xce && Of(s) != 0)
+                Set(s.Slot, s.X + 4, s.Y + 4, Glow.Fire, s.Floor, thing, BeamReach, true);
             else if (Of(s) is not 0 and var glow)
             {
                 _effect = EffectOf(type, glow);
@@ -199,6 +222,8 @@ public sealed class Sparks
         }
         Blade(m);
         for (int i = 0; i < Trails; i++)
+            Trail(m, i);
+        for (int i = 0; i < Trails; i++)
             if (OfTrail(m.Get_garnish_type(i)) is not 0 and var glow)
             {
                 _effect = glow == Glow.Fire ? Effect.EnemyFire : Effect.EnemyMagic;
@@ -215,6 +240,35 @@ public sealed class Sparks
             else
                 _lit[key] = gone with { Much = gone.Much - Out, Thing = -1, Here = false };
         }
+    }
+
+    private const int Statue = 0x61;
+
+    // A statue's laser: the game keeps the last places it was at, and draws it at all of them.
+    private void StatueBeam(GameMemory m, Sprite s)
+    {
+        const int Places = 32, Every = 10;
+        if (m.sprite_delay_aux1[s.Slot] != 0)
+            return;
+        for (int back = 0; back < Places; back += Every)
+        {
+            int at = m.sprite_graphics[s.Slot] * Places + (m.sprite_subtype2[s.Slot] - 1 - back & Places - 1);
+            Set(600 + s.Slot * 4 + back / Every, (m.Get_beamos_x_lo(at) | m.beamos_x_hi[at] << 8) + 4, (m.Get_beamos_y_lo(at) | m.beamos_y_hi[at] << 8) + 4, Glow.Fire, s.Floor, -1, BeamReach, true);
+        }
+    }
+
+    // What an eye's laser and Blind's leave behind them for a moment is the beam: a light for every few pieces of it.
+    private void Trail(GameMemory m, int i)
+    {
+        const int OfEye = 0x04, OfBlind = 0x0f, Piece = 7, Every = 3;
+        int type = m.Get_garnish_type(i);
+        if (type is not (OfEye or OfBlind))
+            return;
+        int x = m.Get_garnish_x_lo(i) | m.Get_garnish_x_hi(i) << 8, y = (m.Get_garnish_y_lo(i) | m.Get_garnish_y_hi(i) << 8) - 16;
+        if (type == OfEye ? (m.Get_garnish_oam_flags(i) == 0 ? x : y) % (Piece * Every) >= Piece : i % Every != 0)
+            return;
+        _effect = Effect.EnemyFire;
+        Set(300 + i, x + 4, y + 4, Glow.Fire, type == OfEye ? m.Get_garnish_floor(i) : m.link_is_on_lower_level, -1, BeamReach, true);
     }
 
     // The game has one sparkle for the arrows, the boomerang and the sword: what it came from, the nearest as it appears.
@@ -337,12 +391,12 @@ public sealed class Sparks
         Flash(key, x, y, of, Math.Min(much, was + much / Frames), reach, level, thing);
     }
 
-    private void Set(int key, int x, int y, Glow of, int level, int thing, int reach = Light.SparkLength)
+    private void Set(int key, int x, int y, Glow of, int level, int thing, int reach = Light.SparkLength, bool bead = false)
     {
         _now.Add(key);
         _from[key] = _effect;
         float much = _lit.TryGetValue(key, out var was) && was.Of == of ? was.Much : 0;
-        _lit[key] = new Spark(x, y, of, _options.Lights(_effect) ? Math.Min(1, much + In) : 0, level == 1 ? 1 : 0, thing, true, reach);
+        _lit[key] = new Spark(x, y, of, _options.Lights(_effect) ? Math.Min(1, much + In) : 0, level == 1 ? 1 : 0, thing, true, reach, bead);
     }
 
     /// <summary>Those that reach the picture, places from an origin.</summary>

@@ -69,11 +69,12 @@ public sealed class Tops
         // (The tile with nothing on it.)
         const int Tile = 0x3ff, Nothing = 0x1ec;
         // One level only, the dark, or the other one in front of it: 0, 2, 3.
-        bool both = layers is 1 or >= 4;
+        // (4 and 7: the lower one is seen through the upper.)
+        bool both = layers is 1 or 5 or 6;
         if (!_upper.TryGetValue(room, out var upper))
             _upper[room] = upper = new bool[Side * Side];
         for (int i = 0; i < upper.Length; i++)
-            upper[i] = both && (words(i) & Tile) is not (0 or Nothing);
+            upper[i] = both && (words(i) & Tile) is not (0 or Nothing) and var tile && !IsGrating(room, tile);
         // The tile and its colors, whichever way round and behind or before the sprites.
         const int Look = 0x1fff;
         var now = new bool[Side * Side];
@@ -203,6 +204,9 @@ public sealed class Tops
     private bool IsRound(int room, int x, int y) => HasRound(room) && y >= Quarter && y < Quarter + 240 && Outside(x, y - Quarter + Up) >= 0;
 
     private bool[] CapsOf(int room) => HasRound(room) ? _towerCaps : _caps.GetValueOrDefault(room);
+
+    // What is under these is seen through them: the gratings in Misery Mire, and in Ganon's Tower.
+    private static bool IsGrating(int room, int tile) => (room, tile) is (0xb3 or 0xc2, 0x0c6) or (0x9c or 0x9d, 0x013 or 0x040 or 0x041 or 0x042);
 
     /// <summary>A room's upper level hides its lower one at a point.</summary>
     public bool Covers(int room, int x, int y) => _upper.TryGetValue(room, out var upper) && upper[(y >> 3) * Side + (x >> 3)];

@@ -152,7 +152,11 @@ public sealed class Outside
         for (int level = 0; level < levels; level++)
             Solids.Sort(now.AsSpan(level * Layer, Layer), Side);
         if (levels == 2)
+        {
             Solids.SortLevels(tiled, now, Side);
+            Solids.FindPits(tiled, now, i => Painter.Get(i));
+            Solids.FindRaised(now, Side, i => Painter.Get(i));
+        }
         for (int i = 0; !_indoors && i < Layer; i++)
             if (_covers[i] && now[i] == Solids.Free)
                 now[i] = Solids.Under;
@@ -168,6 +172,6 @@ public sealed class Outside
     private byte At(int level, float x, float y)
     {
         int tx = ((int)x >> 3) - _left, ty = ((int)y >> 3) - _top;
-        return tx < 0 || ty < 0 || tx >= Side || ty >= Side ? Solids.Free : _kinds[(_indoors ? level * Layer : 0) + ty * Side + tx];
+        return tx < 0 || ty < 0 || tx >= Side || ty >= Side ? Solids.Free : Solids.Within(_kinds[(_indoors ? level * Layer : 0) + ty * Side + tx], (int)x, (int)y);
     }
 }

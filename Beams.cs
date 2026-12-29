@@ -62,6 +62,8 @@ public sealed class Beams
         for (int level = 0; level < 2; level++)
             Solids.Sort(now.AsSpan(level * Layer, Layer), Side);
         Solids.SortLevels(tiled, now, Side);
+        Solids.FindPits(tiled, now, i => Painter.Get(i));
+        Solids.FindRaised(now, Side, i => Painter.Get(i));
         if (!_solid.TryGetValue(room, out var before) || !now.AsSpan().SequenceEqual(before))
             Know(room, now);
     }
@@ -87,7 +89,7 @@ public sealed class Beams
         if (zone < 0 || !_solid.TryGetValue(_map.Zones[zone].Room, out var solid))
             return Solids.Free;
         int room = _map.Zones[zone].Room;
-        return solid[level * Layer + ((int)y - _map.RoomY(room) >> 3) * Side + ((int)x - _map.RoomX(room) >> 3)];
+        return Solids.Within(solid[level * Layer + ((int)y - _map.RoomY(room) >> 3) * Side + ((int)x - _map.RoomX(room) >> 3)], (int)x, (int)y);
     }
 
     /// <summary>Before a picture: what walks about in the light.</summary>
