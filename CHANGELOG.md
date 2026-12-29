@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.26
+
+A small surprise that shows up on some of Link's deaths. The game goes on from there as always.
+
 ## 2.0.25
 
 A teleporter to another room of the same joined floor, as in Ganon's Tower, no longer moves the picture away from Link and lets him walk out of bounds. It happened beside a door he had unlocked before.
