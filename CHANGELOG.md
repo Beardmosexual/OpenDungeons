@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.35
+
+Doors that shut behind Link open again when he leaves the room by another way, as in the original. In Turtle Rock, one stayed shut and stopped him when he came round to it from the other side.
+
 ## 2.0.34
 
 Floors with star tiles start over when Link comes back into the room, as in the original, for instance in Ganon's Tower. In a joined room their holes stayed switched.

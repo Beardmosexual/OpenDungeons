@@ -668,17 +668,19 @@ public sealed class Doors
         Game.World.Rooms.OpenShutters();
     }
 
-    // The way Link goes through, at once, as the game does it between two rooms.
+    // The way Link goes through, at once, as the game does it between two rooms. The room's others with it: in the game a room
+    // left is loaded anew, its shutters up. One that stayed down would hold him when he comes round to it from the other side.
     private void Raise(FloorMap map, int room, int x, int y)
     {
-        bool Near(Shutter s) => Doorway.Near(s.X, s.Y, x, y);
-        bool move = Any(map, room, true, Near);
+        bool all = Any(map, room, true, _ => true);
         Game.Memory.dung_flag_trapdoors_down = 0;
-        if (!move)
+        if (!all)
             return;
-        Choose(map, room, Near);
+        bool near = Any(map, room, true, s => Doorway.Near(s.X, s.Y, x, y));
+        Choose(map, room, _ => true);
         Move(7);
         _quick = true;
+        _quiet |= !near;
     }
 
     private static readonly int[] FrontX = { 0, 0, -1, 17 }, FrontY = { -1, 24, 8, 8 }, Second = { 2, 2, 0x80, 0x80 };
