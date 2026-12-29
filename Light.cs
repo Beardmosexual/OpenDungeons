@@ -71,6 +71,12 @@ public static class Light
         return Math.Max(fall * way, (1 - Step(4, 14, dist)) * 0.6f);
     }
 
+    /// <summary>How far a fire of the room keeps the dark off itself.</summary>
+    public const int FireLength = 26;
+
+    /// <summary>A brazier or a lit torch is never in the dark: all of it is seen, and the floor by it less and less.</summary>
+    public static float Fire(float dx, float dy) => Fade(MathF.Sqrt(dx * dx + dy * dy) - 10, FireLength - 10);
+
     /// <summary>How far a fireball lights.</summary>
     public const int SparkLength = 44;
     /// <summary>The furthest an explosion does.</summary>

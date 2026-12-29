@@ -11,6 +11,8 @@ public sealed class Scenes
     private const byte SewerMusic = 0x10, SanctuaryMusic = 0x14, Rain = 3, NoRain = 5;
     // Who is led out of the cell sees no more of the attic.
     private const int Attic = 0x64;
+    // From here on a place across is that of a maker of sprites.
+    private const int Unseen = 0xe0;
     private const byte Maiden = 6;
     // Two of the walls' last colors are the floor torches show.
     private const int FloorColor = 0x7b;
@@ -49,7 +51,7 @@ public sealed class Scenes
         _map = map;
         if (m.follower_indicator == Maiden && room == Attic && !Hack.On)
             m.follower_indicator = 0;
-        if (map.Plan.Rooms.Contains(Sanctuary) && !Hack.On)
+        if (HasChurch(map))
             Church(map, zone < 0 ? room : map.Zones[zone].Room, y - map.RoomY(Sanctuary));
         if (map.Rules.Values.Any(r => r.Unseen))
             Show(map, room);
@@ -60,6 +62,10 @@ public sealed class Scenes
     }
 
     // ---- The Sanctuary ----
+
+    // (A hack can have it in the same room, with the priest and her: Parallel Worlds does.)
+    private static bool HasChurch(FloorMap map) => map.Plan.Rooms.Contains(Sanctuary)
+        && (!Hack.On || new[] { Priest, Zelda }.All(kind => map.Sprites[Sanctuary].Any(p => p.Type == kind && !p.IsKeyDrop && p.B1 < Unseen)));
 
     // (By where Link is: setting them up makes the game take the Sanctuary for the loaded room for a frame.)
     private void Church(FloorMap map, int room, int inside)
@@ -250,7 +256,7 @@ public sealed class Scenes
     {
         _usher.Back();
         // As the priest speaks she steps out from behind Link, on the floor the game's first sprite is on: here that is one of any room.
-        if (_stood != Sanctuary || Hack.On || Game.Memory.follower_indicator == Led)
+        if (_stood != Sanctuary || Game.Memory.follower_indicator == Led)
             return;
         foreach (var s in Game.Actors.Sprites)
             if ((int)s.GameType == Zelda && s.Subtype2 == Priestly)

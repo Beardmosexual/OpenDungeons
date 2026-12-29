@@ -454,12 +454,18 @@ public sealed class Shade
 
     // ---- The dark ----
 
+    /// <summary>The middles of the braziers and lit torches in dark rooms.</summary>
+    public (int X, int Y)[] Fires { get; set; } = Array.Empty<(int, int)>();
+
     private float DarkAt(int zone, int x, int y)
     {
         float dark = _dark[zone];
         if (dark <= 0)
             return 0;
         float light = LampAt(x, y);
+        foreach (var (fx, fy) in Fires)
+            if (Math.Abs(x - fx) < Light.FireLength && Math.Abs(y - fy) < Light.FireLength)
+                light = Math.Max(light, Light.Fire(x - fx, y - fy));
         if (_sparks.Length > 0)
             light = Light.Add(light, SparksAt(x, y, Glow.All));
         foreach (int i in _map.WaysOf(zone))
@@ -473,6 +479,7 @@ public sealed class Shade
     private void Dark(int zone, int left, int top, int right, int bottom)
     {
         var lit = AroundSparks(Glow.All);
+        lit.AddRange(Fires.Select(f => (f.X - Light.FireLength, f.Y - Light.FireLength, f.X + Light.FireLength, f.Y + Light.FireLength)));
         if (_lamp.Flicker > 0)
             lit.Add(Around());
         foreach (int i in _map.WaysOf(zone))

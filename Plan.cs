@@ -90,6 +90,23 @@ public sealed class FloorMap
     public readonly Dictionary<int, RoomTorch[]> Torches = new();
     /// <summary>How many torches of a room burn from the start and never go out.</summary>
     public readonly Dictionary<int, int> Burning = new();
+    /// <summary>The first tile of each flame that always burns in a room, those of the torches on its walls too: each is two by two.</summary>
+    public readonly Dictionary<int, (int X, int Y)[]> Fires = new();
+
+    private static IEnumerable<(int X, int Y)> Flames(RoomObject o)
+    {
+        const int Apart = 12;
+        if ((int?)o.SingleId == BurningTorch)
+            return new[] { (o.X, o.Y) };
+        // Two flames each, and as many more as it is long.
+        int count = o.SizeX * 4 + o.SizeY + 1;
+        return (int?)o.StretchableId switch
+        {
+            0x55 or 0x56 => Enumerable.Range(0, count).SelectMany(i => new[] { (o.X + i * Apart, o.Y), (o.X + i * Apart + 2, o.Y) }),
+            0x7f or 0x80 => Enumerable.Range(0, count).SelectMany(i => new[] { (o.X, o.Y + i * Apart), (o.X, o.Y + i * Apart + 2) }),
+            _ => Array.Empty<(int, int)>(),
+        };
+    }
     public readonly Dictionary<int, RoomSprite[]> Sprites = new();
     /// <summary>Its rooms' enemies are not all of one set of pictures (enemies shuffled by another mod).</summary>
     public bool Mixed;
@@ -124,6 +141,7 @@ public sealed class FloorMap
             Rules[r] = RulesOf(r, rooms[r]);
             Torches[r] = rooms[r].Torches.ToArray();
             Burning[r] = rooms[r].Objects.Sum(l => l.Count(o => (int?)o.SingleId == BurningTorch));
+            Fires[r] = rooms[r].Objects.SelectMany(l => l).SelectMany(Flames).ToArray();
             Sprites[r] = rooms[r].Sprites.ToArray();
         }
         foreach (int r in plan.Rooms)

@@ -56,7 +56,8 @@ public sealed class Director
     private Beams _beams;
     // Ways open now, zones an open way leads to.
     private bool[] _open, _reached;
-    private readonly Dictionary<int, int> _lit = new();
+    // The tiles of the torches lit in each room.
+    private readonly Dictionary<int, (int X, int Y)[]> _lit = new();
 
     public Director(List<FloorMap> maps, Progress progress, Options options, ModFileData data, Action<string> log, Ways ways, Shade shade, Tops tops, InHand hand, Sparks sparks, Loaded loaded)
     {
@@ -337,7 +338,8 @@ public sealed class Director
         {
             foreach (var way in Doors.OpenLocks(_map, room))
                 _progress.Opened.Add(Progress.Key(_map, way));
-            _lit[room] = Enumerable.Range(0, 16).Count(i => (m.Get_dung_object_tilemap_pos(i) & 0x8000) != 0);
+            _lit[room] = Enumerable.Range(0, 16).Select(i => (int)m.Get_dung_object_tilemap_pos(i)).Where(t => (t & 0x8000) != 0)
+                .Select(t => ((t & 0x3fff) / 2 % 64, (t & 0x3fff) / 128)).ToArray();
         }
         if (module == Play && _placed && _frames > 0 && (!_beams.Knows(room) || _frames % 8 == 0))
         {
@@ -367,6 +369,7 @@ public sealed class Director
             var sparks = _sparks.Seen(_ox, _oy, (x, y) => _map.ZoneAt(x, y) is >= 0 and var z && _shown[z] > 0);
             var bodies = sparks.Length > 0 || _dark.Any(d => d > 0) || lamp.Flicker * lamp.InHand > 0
                 ? Bodies.Seen(_ox, _oy, _enemies.IsProbe, (x, y) => _map.ZoneAt((int)x, (int)y) is >= 0 and var z && _shown[z] > 0) : Array.Empty<Body>();
+            _shade.Fires = Fires();
             _shade.Draw(_map, _ox, _oy, _shown, _dark, _ways, _beams, _tops, _options.DarkTops && m.cur_palace_index_x2 != 0xff, bodies, lamp, sparks, _placed ? new() : Left());
         }
         else
@@ -585,6 +588,11 @@ public sealed class Director
         }
     }
 
+    // The middles of the fires and torches that burn in the dark, on the floor.
+    private (int X, int Y)[] Fires() => _map.Zones.Where((z, i) => _dark[i] > 0 && _shown[i] > 0).Select(z => z.Room).Distinct()
+        .SelectMany(r => (_lit.TryGetValue(r, out var lit) ? _map.Fires[r].Concat(lit) : _map.Fires[r]).Select(t => (_map.RoomX(r) + t.X * 8 + 8, _map.RoomY(r) + t.Y * 8 + 8)))
+        .ToArray();
+
     // What is under a floor is in sight: water seen through itself waits in the dark until it is not.
     private bool _under;
 
@@ -613,7 +621,7 @@ public sealed class Director
             // What Link comes into from outside is there from the start.
             _shown[i] = show ? _frames == 0 ? 1 : Math.Min(1, _shown[i] + step)
                              : Math.Max(0, _shown[i] - (boss ? 1f / BossFade : step));
-            float dark = z.Dark ? _options.Darkness / 100f * Light.Dark(Math.Min(MostTorches, _map.Burning[z.Room] + _lit.GetValueOrDefault(z.Room))) : 0;
+            float dark = z.Dark ? _options.Darkness / 100f * Light.Dark(Math.Min(MostTorches, _map.Burning[z.Room] + (_lit.TryGetValue(z.Room, out var lit) ? lit.Length : 0))) : 0;
             _dark[i] = _frames == 0 ? dark : _dark[i] + Math.Clamp(dark - _dark[i], -0.03f, 0.03f);
         }
         for (int i = 0; i < _ways.Length; i++)

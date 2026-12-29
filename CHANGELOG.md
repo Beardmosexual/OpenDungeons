@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.28
+
+In dark rooms, braziers and the lamps on the walls shine as brightly as they should, as in Aginah's cave, the old man's cave and the secret passage to Hyrule Castle. The darkness was laid over their flames too. In Parallel Worlds, a second key in a room no longer disappears when Link takes the first, and the priest and Zelda wait until he has brought her into the Sanctuary.
+
 ## 2.0.27
 
 The HD dungeon map shows the crystal switches, red or blue as they are at that moment, in the rooms Link has been in. The colored blocks on it go up and down with them, as before.

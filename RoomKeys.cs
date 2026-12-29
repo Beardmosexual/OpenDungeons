@@ -5,8 +5,9 @@ namespace OpenInteriors;
 /// <summary>
 /// The game counts the keys of a room as they come up, from none each time it loads one, and keeps by that number which is taken: there are
 /// flags for two. A joined floor is loaded once for all its rooms, so its third key would never come up, and the second would be kept as one its
-/// room does not have. No room of a joined floor has more than one: each is its room's first, and is taken from the room it came up in,
-/// wherever Link is. What lies on a torch, and pieces of heart, the game leaves out as it sets them up when Link's room has given its own:
+/// room does not have. Here each is taken from the room it came up in, wherever Link is, and is that room's first. The game's own rooms on joined
+/// floors have no more than one; those of a hack can have two: what lies there goes by its order, and what comes up is the next one not taken.
+/// What lies on a torch, and pieces of heart, the game leaves out as it sets them up when Link's room has given its own:
 /// those go by their own rooms too.
 /// </summary>
 public sealed class RoomKeys : Behavior
@@ -23,9 +24,12 @@ public sealed class RoomKeys : Behavior
     // What lies about from the start: where, from the floor's top left, and its flag.
     private readonly List<(int Room, int Type, int X, int Y, int Floor, int Flag)> _things = new();
     private readonly HashSet<int> _made = new();
+    // Of rooms with two keys: where those that lie there are, in order; and which each one that is there now is.
+    private readonly Dictionary<int, List<(int Type, int X, int Y)>> _two = new();
+    private readonly Dictionary<int, (int Room, int Number)> _numbers = new();
     private int _settling, _lent;
     private FloorMap _map;
-    private int _room = -1;
+    private int _room = -1, _x, _y;
 
     private RoomKeys(Enemies enemies, BlocksBack blocks) => (_enemies, _blocks) = (enemies, blocks);
 
@@ -43,10 +47,14 @@ public sealed class RoomKeys : Behavior
         var m = Game.Memory;
         if (_map != map)
             Read(map);
+        (_x, _y) = (originX, originY);
         m.byte_7E0B9B = 0;
-        foreach (var s in Game.Actors.Sprites)
-            if ((int)s.GameType is SmallKey or BigKey or TorchKey)
-                m.sprite_die_action[s.Slot] = 0;
+        var there = Game.Actors.Sprites.Where(s => (int)s.GameType is SmallKey or BigKey or TorchKey).ToList();
+        if (_numbers.Count > 0)
+            foreach (int slot in _numbers.Keys.Where(k => there.All(s => s.Slot != k)).ToList())
+                _numbers.Remove(slot);
+        foreach (var s in there)
+            m.sprite_die_action[s.Slot] = (byte)NumberOf(s, room);
         if (room != _room)
         {
             _settling = Settling;
@@ -87,6 +95,9 @@ public sealed class RoomKeys : Behavior
             // The game is about to look at the flags of Link's room for it: they are not that for a frame.
             if (there != null && t.Room != room && (int)there.State == SettingUp)
                 _lent |= m.dung_savegame_state_bits & t.Flag;
+            // (It looks at the first one's flag for each on a torch.)
+            else if (there != null && t.Type == TorchKey && t.Flag == Second && (int)there.State == SettingUp)
+                _lent |= m.dung_savegame_state_bits & First;
         }
         m.dung_savegame_state_bits &= (ushort)~_lent;
     }
@@ -110,6 +121,8 @@ public sealed class RoomKeys : Behavior
         (_map, _room, _settling) = (null, -1, 0);
         _things.Clear();
         _made.Clear();
+        _two.Clear();
+        _numbers.Clear();
     }
 
     private void Read(FloorMap map)
@@ -117,11 +130,45 @@ public sealed class RoomKeys : Behavior
         Forget();
         _map = map;
         foreach (var (room, list) in map.Sprites)
+        {
+            // (The game counts them from the last of its list.)
+            var lying = list.Where(p => !p.IsKeyDrop && (p.Type is SmallKey or BigKey or TorchKey))
+                .Select(p => ((int)p.Type, map.RoomX(room) + (p.B1 << 4 & 0x1ff), map.RoomY(room) + (p.B0 << 4 & 0x1ff))).Reverse().ToList();
+            if (lying.Count + list.Count(p => p.IsKeyDrop) + Game.World.Rooms[(RoomId)room].Original.Secrets.Count(s => s.Kind == RoomSecretKind.SmallKey) > 1)
+                _two[room] = lying;
             foreach (var p in list.Where(p => p.Type is TorchKey or HeartPiece))
             {
                 int x = map.RoomX(room) + (p.B1 << 4 & 0x1ff), y = map.RoomY(room) + (p.B0 << 4 & 0x1ff);
-                _things.Add((room, p.Type, x, y, p.B0 >> 7, FlagOf(p.Type, x)));
+                bool second = p.Type == TorchKey && _two.ContainsKey(room) && lying.IndexOf((TorchKey, x, y)) > 0;
+                _things.Add((room, p.Type, x, y, p.B0 >> 7, second ? Second : FlagOf(p.Type, x)));
             }
+        }
+    }
+
+    // Which of its room's keys it is, from 0. loaded: the room the game has loaded.
+    private int NumberOf(Sprite key, int loaded)
+    {
+        int home = _enemies.HomeOf(key.Slot);
+        if (home < 0)
+            home = loaded;
+        if (!_two.TryGetValue(home, out var lying))
+            return 0;
+        if (_numbers.TryGetValue(key.Slot, out var known) && known.Room == home)
+            return known.Number;
+        var others = _numbers.Where(p => p.Key != key.Slot && p.Value.Room == home).Select(p => p.Value.Number).ToList();
+        int x = key.X - _x, y = key.Y - _y, type = (int)key.GameType;
+        int number = lying.FindIndex(p => p.Type == type && Math.Abs(p.X - x) < Near && Math.Abs(p.Y - y) < Near);
+        if (number < 0 || others.Contains(number))
+        {
+            int taken = Flags(home, loaded);
+            number = Math.Min(lying.Count, 1);
+            // (None left: the game takes it away for being taken.)
+            if (number == 0 && ((taken & First) != 0 || others.Contains(0)) && (taken & Second) == 0 && !others.Contains(1))
+                number = 1;
+        }
+        number = Math.Min(number, 1);
+        _numbers[key.Slot] = (home, number);
+        return number;
     }
 
     // A room can have two pieces of heart, one a side.
@@ -153,6 +200,8 @@ public sealed class RoomKeys : Behavior
     {
         var m = Game.Memory;
         int home = _map == null ? -1 : _enemies.HomeOf(((Sprite)actor).Slot);
+        if (_map != null && _two.Count > 0 && (int)((Sprite)actor).GameType != HeartPiece)
+            m.sprite_die_action[((Sprite)actor).Slot] = (byte)NumberOf((Sprite)actor, _map.Original(m.dungeon_room_index));
         if (home < 0 || home == _map.Original(m.dungeon_room_index))
         {
             actor.RunOriginal();
