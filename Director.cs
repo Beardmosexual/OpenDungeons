@@ -109,6 +109,7 @@ public sealed class Director
         data.Set("Dead", _enemies.SaveDead());
         data.Set("Solid", _map == null ? Array.Empty<string>() : _beams.Save());
         data.Set("Tops", _map == null ? Array.Empty<string>() : _tops.Save(_map.Plan.Rooms));
+        data.Set("Pillars", _map == null ? Array.Empty<string>() : _tops.SaveCaps(_map.Plan.Rooms));
         data.Set("Upper", _map == null ? Array.Empty<string>() : _tops.SaveUpper(_map.Plan.Rooms));
         data.Set("Fit", _map == null ? Array.Empty<int[]>() : _fit.Save(_map.Plan.Rooms));
         data.Set("Works", _map == null ? Array.Empty<int>() : _works.Save());
@@ -137,7 +138,7 @@ public sealed class Director
         _enemies.Restore(_maps.Find(x => x.Head == head), known ? data.Get<int[][]>("Floor") : null, known ? data.Get<int[][]>("Dead") : null, StandsUp());
         _doors.Restore(known ? data.Get<int[]>("Won") : null);
         _solid = known ? data.Get<string[]>("Solid") : null;
-        _tops.Restore(known ? data.Get<string[]>("Tops") : null, known ? data.Get<string[]>("Upper") : null);
+        _tops.Restore(known ? data.Get<string[]>("Tops") : null, known ? data.Get<string[]>("Upper") : null, known ? data.Get<string[]>("Pillars") : null);
         _fallen.Restore(known ? data.Get<int[][]>("Fallen") : null);
         _fit.Restore(known ? data.Get<int[][]>("Fit") : null);
         _work = known ? data.Get<int[]>("Works") : null;

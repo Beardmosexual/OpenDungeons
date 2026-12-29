@@ -72,7 +72,7 @@ Options > Mods > Beardmo's Open Dungeons > Settings. Every part has its own swit
 |---|---|
 | Open Dungeons | Joins the rooms. Restart the game to apply. |
 | Hide unexplored rooms | Rooms stay black until you reach them. |
-| Dark wall tops | Shades the tops of dungeon walls. |
+| Dark wall tops | Shades the tops of dungeon walls and of the pillars in them. |
 | Show floor below in pits | Shows the room you would fall into. |
 | HD Dungeon Maps | Off brings back the game's own map. |
 | Swap Dungeon Map Panels | Puts the floors on the right and the info on the left. |

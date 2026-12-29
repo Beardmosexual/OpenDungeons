@@ -126,8 +126,21 @@ public sealed class Sight
             foreach (var (i, color) in other)
                 picture[i] = picture[i] & 0xff000000 | color & 0xffffff;
         if (tops)
-            Darken(picture, floor);
+            Darken(picture, floor, Caps, Tops.HasLine(room));
         return picture;
+
+        // A pillar's top as this room has it, in every way round. (In one of two sets of colors.)
+        IEnumerable<(uint[] Tiles, int First, int Dx, int Dy)> Caps()
+        {
+            foreach (int colors in new[] { 0x0800, 0x2800 })
+            {
+                ushort Word(int i) => (ushort)(colors | (i & 3) << 14 | ((i & 4) == 0 ? Tops.Cap : Tops.SideCap));
+                var tiles = With(i => Word(i), 4, 2);
+                for (int i = 0; i < Pattern; i++)
+                    if (Tops.IsCap(Word(i), out int dx, out int dy))
+                        yield return (tiles, i / 4 * Tile * Tile * 4 + i % 4 * Tile, dx, dy);
+            }
+        }
     }
 
     private static int First(int tile) => tile / Tiles * Tile * Side + tile % Tiles * Tile;
@@ -144,30 +157,36 @@ public sealed class Sight
     }
 
     // The tops of its walls: the tile its corners have, unless it is a floor's.
-    private void Darken(uint[] picture, bool[] floor)
+    private void Darken(uint[] picture, bool[] floor, Func<IEnumerable<(uint[] Tiles, int First, int Dx, int Dy)>> pillars, bool line)
     {
         const int Last = Tiles * Tiles - 1;
         var corners = new[] { 0, Tiles - 1, Last - Tiles + 1, Last };
-        int top = corners.MaxBy(c => corners.Count(k => Same(picture, k, picture, c)));
+        // (Of two that are as many, not the black one: a room can be half a pit.)
+        int top = corners.MaxBy(c => corners.Count(k => Same(picture, k, picture, c)) * 2 + (Same(picture, c, null, 0) ? 0 : 1));
         var all = Enumerable.Range(0, Last + 1).Select(i => Same(picture, i, picture, top)).ToArray();
         // (A floor's tiles take turns.)
         if (Enumerable.Range(0, Last + 1).Count(i => all[i] && (i % Tiles == Tiles - 1 || i + Tiles > Last || all[i + 1] && all[i + Tiles])) * 2 < all.Count(t => t))
             return;
         if (floor != null && Enumerable.Range(0, Last + 1).Count(i => all[i] && floor[i]) * 4 > floor.Count(f => f))
             return;
+        var caps = new bool[Last + 1];
+        foreach (var (tiles, first, dx, dy) in pillars())
+            for (int i = 0; i <= Last; i++)
+                if (Tops.IsAt(all, i % Tiles + dx, i / Tiles + dy) && !all[i])
+                    caps[i] |= Enumerable.Range(0, Tile).All(y => picture.AsSpan(First(i) + y * Side, Tile).SequenceEqual(tiles.AsSpan(first + y * Tile * 4, Tile)));
         for (int tile = 0; tile <= Last; tile++)
         {
             int tx = tile % Tiles, ty = tile / Tiles;
             bool near = false;
             for (int y = Math.Max(0, ty - 1); y <= Math.Min(Tiles - 1, ty + 1); y++)
                 for (int x = Math.Max(0, tx - 1); x <= Math.Min(Tiles - 1, tx + 1); x++)
-                    near |= all[y * Tiles + x];
+                    near |= all[y * Tiles + x] || caps[y * Tiles + x];
             if (!near)
                 continue;
             for (int i = 0; i < Tile * Tile; i++)
             {
                 int x = tx * Tile + i % Tile, y = ty * Tile + i / Tile;
-                float light = 1 - Tops.Alpha(all, x, y) * _options.Darkness / 100;
+                float light = 1 - Tops.Shade(Tops.Alpha(all, caps, x, y), line ? Tops.Even(all, caps, x, y) : 1, _options.Darkness / 100f);
                 ref uint c = ref picture[y * Side + x];
                 c = 0xff000000 | (uint)((c & 0xff) * light) | (uint)((c >> 8 & 0xff) * light) << 8 | (uint)((c >> 16 & 0xff) * light) << 16;
             }

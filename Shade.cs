@@ -367,7 +367,7 @@ public sealed class Shade
         int x0 = _view.X - _ox, y0 = _view.Y - _oy, x1 = x0 + _view.Width, y1 = y0 + _view.Height;
         foreach (var p in pieces)
             if (x + p.X < x1 && x + p.X + p.W > x0 && y + p.Y < y1 && y + p.Y + p.H > y0)
-                _patches.Add(new Patch(x + p.X, y + p.Y, p.W, p.H, p.Alpha * much));
+                _patches.Add(new Patch(x + p.X, y + p.Y, p.W, p.H, Tops.Shade(p.Alpha, p.Even, much)));
     }
 
     // Under a bridge or a ledge: what is lit on the lower level is not seen there. Nor is the way under a roof outdoors.

@@ -3,17 +3,19 @@ using Triforge.Api;
 namespace OpenInteriors;
 
 /// <summary>
-/// The tops of the walls: what fills a room round its walls, the same tile everywhere. Dark in every room, lit or not. Known
-/// once the game has had the room as the current one.
+/// The tops of the walls: what fills a room round its walls, the same tile everywhere, and the tops of the pillars standing in
+/// them. Dark in every room, lit or not. Known once the game has had the room as the current one.
 /// </summary>
 public sealed class Tops
 {
     /// <summary>A piece of the shade, in pixels from a quarter's top left.</summary>
-    public readonly record struct Piece(int X, int Y, int W, int H, float Alpha);
+    public readonly record struct Piece(int X, int Y, int W, int H, float Alpha, float Even);
 
-    private const int Side = 64, Quarter = 256, Soft = 6, Levels = 24;
+    private const int Side = 64, Quarter = 256, Soft = 6, Levels = 24, Steps = 4;
 
     private readonly Dictionary<int, bool[]> _tops = new();
+    // Where the tops of the pillars standing in them are: a pillar's is two tiles wide.
+    private readonly Dictionary<int, bool[]> _caps = new();
     private readonly Dictionary<int, List<Piece>[]> _pieces = new();
     // Where there is something of a room's upper level: a bridge, a ledge. The lower one is seen where there is not.
     private readonly Dictionary<int, bool[]> _upper = new();
@@ -24,11 +26,15 @@ public sealed class Tops
     /// <summary>The same for their upper levels.</summary>
     public string[] SaveUpper(IEnumerable<int> rooms) => Save(_upper, rooms);
 
+    /// <summary>The same for their pillars.</summary>
+    public string[] SaveCaps(IEnumerable<int> rooms) => Save(_caps, rooms);
+
     private static string[] Save(Dictionary<int, bool[]> known, IEnumerable<int> rooms) => rooms.Where(known.ContainsKey).Select(r => r + ":" + string.Concat(Enumerable.Range(0, Side * Side / 4)
         .Select(i => "0123456789abcdef"[Enumerable.Range(0, 4).Sum(k => known[r][i * 4 + k] ? 1 << k : 0)]))).ToArray();
 
-    public void Restore(string[] tops, string[] upper)
+    public void Restore(string[] tops, string[] upper, string[] caps)
     {
+        Restore(_caps, caps);
         Restore(_tops, tops);
         Restore(_upper, upper);
     }
@@ -84,9 +90,13 @@ public sealed class Tops
         // A room with something else in its corners has none.
         if (solid * 10 < all * 9)
             Array.Clear(now);
-        if (_tops.TryGetValue(room, out var before) && now.AsSpan().SequenceEqual(before))
+        var caps = new bool[Side * Side];
+        for (int i = 0; i <= last; i++)
+            caps[i] = IsCap(words(i), out int dx, out int dy) && IsAt(now, i % Side + dx, i / Side + dy);
+        if (_tops.TryGetValue(room, out var before) && now.AsSpan().SequenceEqual(before) && _caps.TryGetValue(room, out before) && caps.AsSpan().SequenceEqual(before))
             return;
         _tops[room] = now;
+        _caps[room] = caps;
         _pieces.Remove(room);
     }
 
@@ -97,7 +107,7 @@ public sealed class Tops
             return null;
         if (!_pieces.TryGetValue(room, out var quarters))
             _pieces[room] = quarters = new List<Piece>[4];
-        return quarters[quarter] ??= Make(tops, (quarter & 1) * Quarter, (quarter >> 1) * Quarter);
+        return quarters[quarter] ??= Make(tops, _caps.GetValueOrDefault(room), HasLine(room), (quarter & 1) * Quarter, (quarter >> 1) * Quarter);
     }
 
     /// <summary>A room's upper level hides its lower one at a point.</summary>
@@ -105,10 +115,98 @@ public sealed class Tops
 
     /// <summary>How dark a point of a room is for it, 0 to 1.</summary>
     public float At(int room, int x, int y) =>
-        _tops.TryGetValue(room, out var tops) ? Alpha(tops, x, y) : 0;
+        _tops.TryGetValue(room, out var tops) ? Alpha(tops, _caps.GetValueOrDefault(room), x, y) : 0;
 
-    /// <summary>Full on them, and a soft edge on what is next to them.</summary>
-    public static float Alpha(bool[] tops, int x, int y)
+    /// <summary>Half of a pillar's top, the same tiles in every dungeon, and on which side of it the wall's top is.</summary>
+    public static bool IsCap(int word, out int dx, out int dy)
+    {
+        const int Tile = 0x3ff, FlipX = 0x4000, FlipY = 0x8000;
+        (dx, dy) = (word & Tile) switch
+        {
+            Cap => (0, (word & FlipY) != 0 ? 1 : -1),
+            SideCap => ((word & FlipX) != 0 ? 1 : -1, 0),
+            _ => (0, 0),
+        };
+        return dx != 0 || dy != 0;
+    }
+
+    /// <summary>The tiles of the pillars' tops: in the walls above and below, and in those at the sides.</summary>
+    public const int Cap = 0x150, SideCap = 0x151;
+
+    public static bool IsAt(bool[] tops, int x, int y) => x >= 0 && y >= 0 && x < Side && y < Side && tops[y * Side + x];
+
+    /// <summary>Full on them, and a soft edge on what is next to them. <paramref name="caps"/>: the tiles of the pillars' tops, if known.</summary>
+    public static float Alpha(bool[] tops, bool[] caps, int x, int y) =>
+        caps == null ? Alpha(tops, x, y) : Math.Max(Alpha(tops, x, y), OnPillar(tops, caps, x, y));
+
+    // The same on a pillar: its top is dark, and what is in front of it less and less. The wall beside it stays as it is.
+    private static float OnPillar(bool[] tops, bool[] caps, int x, int y)
+    {
+        // How far in the dark is full: from its sides, and from the wall's top.
+        const int Tile = 8, In = 4, Deep = 5, Fade = 8;
+        int tx = x >> 3, ty = y >> 3;
+        for (int side = 0; side < 4; side++)
+        {
+            // Where the wall's top is.
+            var (dx, dy) = side switch { 0 => (0, -1), 1 => (0, 1), 2 => (-1, 0), _ => (1, 0) };
+            for (int before = 0; before < 2; before++)
+            {
+                int cx = tx + dx * before, cy = ty + dy * before;
+                if (!IsAt(caps, cx, cy) || !IsAt(tops, cx + dx, cy + dy))
+                    continue;
+                // (Its other half is next to it.)
+                bool first = IsAt(caps, cx + Math.Abs(dy), cy + Math.Abs(dx));
+                if (!first && !IsAt(caps, cx - Math.Abs(dy), cy - Math.Abs(dx)))
+                    continue;
+                float across = ((dy != 0 ? x : y) & 7) + 0.5f + (first ? 0 : Tile), to = dx + dy < 0 ? 0.5f + ((dy != 0 ? y : x) & 7) : 7.5f - ((dy != 0 ? y : x) & 7);
+                float off = Math.Max(0, Math.Max(In - across, across - (2 * Tile - In))), past = Math.Max(0, to + before * Tile - Deep);
+                return Light.Fade(MathF.Sqrt(off * off + past * past), Fade);
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>Where the edge of a wall's top runs across a pillar's, it is still seen in the dark: a bright line, and a dark one
+    /// next to it. How much of the light left there makes them as the rest, 1 elsewhere. Only in rooms that have them, see <see cref="HasLine"/>.</summary>
+    public static float Even(bool[] tops, bool[] caps, int x, int y) => Even(EvenStep(tops, caps, x, y));
+
+    private const float Bright = 0.71f, Dark = 1.36f;
+    // The game shows a room's tiles one pixel further up than where they are: a line has to be met exactly.
+    private const int Up = 1;
+
+    // Steps of the bright line, then those of the dark one.
+    private static float Even(int step) =>
+        step == 0 ? 1 : step <= Steps ? 1 + (Bright - 1) * step / Steps : 1 + (Dark - 1) * (step - Steps) / Steps;
+
+    private static int EvenStep(bool[] tops, bool[] caps, int x, int y)
+    {
+        const int Tile = 8, In = 4;
+        int tx = x >> 3, ty = y >> 3;
+        if (!IsAt(caps, tx, ty))
+            return 0;
+        for (int side = 0; side < 4; side++)
+        {
+            var (dx, dy) = side switch { 0 => (0, -1), 1 => (0, 1), 2 => (-1, 0), _ => (1, 0) };
+            int to = dx + dy < 0 ? (dy != 0 ? y : x) & 7 : 7 - ((dy != 0 ? y : x) & 7);
+            if (to > 1 || !IsAt(tops, tx + dx, ty + dy))
+                continue;
+            bool first = IsAt(caps, tx + Math.Abs(dy), ty + Math.Abs(dx));
+            if (!first && !IsAt(caps, tx - Math.Abs(dy), ty - Math.Abs(dx)))
+                continue;
+            float across = ((dy != 0 ? x : y) & 7) + 0.5f + (first ? 0 : Tile), off = Math.Max(0, Math.Max(In - across, across - (2 * Tile - In)));
+            int step = (int)MathF.Round(Light.Fade(off, In) * Steps);
+            return to == 0 || step == 0 ? step : Steps + step;
+        }
+        return 0;
+    }
+
+    /// <summary>The rooms where the walls' tops have such an edge on pillars, by the set of tiles they are built of.</summary>
+    public static bool HasLine(int room) => Game.World.Rooms[(RoomId)room].Original.TileSet is 0 or 2 or 8 or 10;
+
+    /// <summary>What a shade is, made as strong as <paramref name="much"/>, with its <see cref="Even"/>.</summary>
+    public static float Shade(float alpha, float even, float much) => Math.Clamp(1 - (1 - alpha * much) * (1 + (even - 1) * much), 0, 1);
+
+    private static float Alpha(bool[] tops, int x, int y)
     {
         int tx = x >> 3, ty = y >> 3;
         if (tops[ty * Side + tx])
@@ -143,12 +241,22 @@ public sealed class Tops
     }
 
     // In as few rectangles as come easily: rows of one shade, those under one another together.
-    private static List<Piece> Make(bool[] tops, int left, int top)
+    private static List<Piece> Make(bool[] tops, bool[] caps, bool line, int left, int top)
     {
+        // (Only what is next to a pillar's top asks for it: a floor's shade is made while the game runs.)
+        var near = new bool[Side * Side];
+        for (int i = 0; caps != null && i < near.Length; i++)
+            for (int k = 0; caps[i] && k < 9; k++)
+                if (i % Side + k % 3 - 1 is >= 0 and < Side and var nx && i / Side + k / 3 - 1 is >= 0 and < Side and var ny)
+                    near[ny * Side + nx] = true;
         var level = new byte[Quarter * Quarter];
         for (int y = 0; y < Quarter; y++)
             for (int x = 0; x < Quarter; x++)
-                level[y * Quarter + x] = (byte)MathF.Round(Alpha(tops, left + x, top + y) * Levels);
+            {
+                bool by = near[(top + y >> 3) * Side + (left + x >> 3)];
+                int a = (int)MathF.Round(Alpha(tops, by ? caps : null, left + x, top + y) * Levels);
+                level[y * Quarter + x] = (byte)(a > 0 && by && line ? a + (Levels + 1) * EvenStep(tops, caps, left + x, top + y + Up) : a);
+            }
         var pieces = new List<Piece>();
         for (int y = 0; y < Quarter; y++)
             for (int x = 0; x < Quarter; x++)
@@ -176,7 +284,7 @@ public sealed class Tops
                         bottom++;
                 for (int r = y; r < bottom; r++)
                     level.AsSpan(r * Quarter + x, right - x).Clear();
-                pieces.Add(new Piece(x, y, right - x, bottom - y, a / (float)Levels));
+                pieces.Add(new Piece(x, y, right - x, bottom - y, a % (Levels + 1) / (float)Levels, Even(a / (Levels + 1))));
             }
         return pieces;
     }

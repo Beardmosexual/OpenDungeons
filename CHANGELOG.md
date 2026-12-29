@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.29
+
+With "Dark wall tops" on, the tops of the pillars in the walls are dark too, with a soft edge, in the rooms and on the HD dungeon map.
+
 ## 2.0.28
 
 In dark rooms, braziers and the lamps on the walls shine as brightly as they should, as in Aginah's cave, the old man's cave and the secret passage to Hyrule Castle. The darkness was laid over their flames too. In Parallel Worlds, a second key in a room no longer disappears when Link takes the first, and the priest and Zelda wait until he has brought her into the Sanctuary.
