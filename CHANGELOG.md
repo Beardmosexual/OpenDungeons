@@ -1,5 +1,13 @@
 # Changes
 
+## 2.0.37
+
+In dark rooms, the light of the lantern, of fires and of spells only ever adds to what other lights give. Where two crossed, as in the dark maze of the Palace of Darkness, dark patches showed. A lit torch throws no shadow any more.
+
+## 2.0.36
+
+Link's lantern lights walls two tiers high up to their upper edge.
+
 ## 2.0.35
 
 Doors that shut behind Link open again when he leaves the room by another way, as in the original. In Turtle Rock, one stayed shut and stopped him when he came round to it from the other side.

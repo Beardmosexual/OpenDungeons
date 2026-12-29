@@ -61,6 +61,26 @@ public sealed class Shade
     // What is in the way at a point, and a number that changes with it.
     private Func<int, float, float, byte> _at;
     private int _changes;
+    // The torches and braziers that burn, by their middles: no light throws their shadow, theirs is there.
+    private (int X, int Y)[] _burning = Array.Empty<(int, int)>();
+    private Func<int, float, float, byte> _things;
+
+    private void StandIn(Func<int, float, float, byte> things, int changes, (int X, int Y)[] burning)
+    {
+        (_things, _burning, _at) = (things, burning, burning.Length == 0 ? things : PastFires);
+        _changes = burning.Length == 0 ? changes : HashCode.Combine(changes, burning.Aggregate(0, (sum, f) => HashCode.Combine(sum, f.X, f.Y)));
+    }
+
+    private byte PastFires(int level, float x, float y)
+    {
+        const int Half = 8;
+        byte kind = _things(level, x, y);
+        if (kind == Solids.Low)
+            foreach (var (fx, fy) in _burning)
+                if (x >= fx - Half && x < fx + Half && y >= fy - Half && y < fy + Half)
+                    return Solids.Free;
+        return kind;
+    }
     // The fire and the magic: in the frame, in the picture, how much of each one's light gets around, who stands near.
     private Spark[] _flying = Array.Empty<Spark>(), _sparks = Array.Empty<Spark>();
     private readonly LampReach[] _reaches = Enumerable.Range(0, Sparks.Most).Select(_ => new LampReach(true)).ToArray();
@@ -68,6 +88,8 @@ public sealed class Shade
     private readonly float[][] _fields = new float[Sparks.Most][];
     private readonly Body[][] _by = new Body[Sparks.Most][];
     private readonly Flames _flames = new();
+    // What the game's own light around flames gives, in a dark room it lights itself.
+    private readonly Pools _pools = new();
     // Link's own pixels are being lit: he is not in his own shadow.
     private bool _self;
     private Body[] _standing = Array.Empty<Body>(), _bodies = Array.Empty<Body>(), _near = Array.Empty<Body>();
@@ -87,7 +109,11 @@ public sealed class Shade
         HudPictures.AddFirst(Paint);
     }
 
-    public void Clear() => _on = false;
+    public void Clear()
+    {
+        _on = false;
+        _pools.Clear();
+    }
 
     /// <summary>
     /// After a game frame. <paramref name="shown"/>: how far each zone is revealed; <paramref name="dark"/>: how dark each
@@ -105,7 +131,8 @@ public sealed class Shade
         _hudDown = HudDown();
         (_lamp, _beams, _tops, _topDark) = (lamp, beams, tops, shadeTops ? _options.Darkness / 100f : 0);
         Stand(bodies);
-        (_at, _changes, _flying) = (beams.WithLevels, beams.Changes, sparks);
+        _flying = sparks;
+        StandIn(beams.WithLevels, beams.Changes, Fires);
         _flames.Look(sparks, bodies, originX, originY);
         _link = Figure.OfLink();
         beams.Walk(_bodies);
@@ -121,20 +148,27 @@ public sealed class Shade
     /// After a game frame, off the joined floors: places are the world's. <paramref name="rooms"/>: those whose walls' tops show;
     /// <paramref name="dusk"/>: how bright a room is that the game keeps dark and lights by the lamp itself, 0 anywhere else.
     /// </summary>
-    public void DrawPlain(Tops tops, (int Room, int X, int Y)? here, List<(int Room, int X, int Y)> rooms, float dusk, Func<int, float, float, byte> at, int changes, Body[] bodies, Lamp lamp, Spark[] sparks, Func<int, int, int> over)
+    public void DrawPlain(Tops tops, (int Room, int X, int Y)? here, List<(int Room, int X, int Y)> rooms, float dusk, Func<int, float, float, byte> at, int changes, Body[] bodies, Lamp lamp, Spark[] sparks, Func<int, int, int> over, (int X, int Y)[] torches)
     {
         (_map, _ox, _oy, _still, _over) = (null, 0, 0, lamp, over);
         (_on, _new) = (true, true);
         _hudDown = HudDown();
-        (_lamp, _tops, _topDark, _plain, _rooms, _dusk, _at) = (lamp, tops, _options.Darkness / 100f, here, rooms, dusk, at);
+        (_lamp, _tops, _topDark, _plain, _rooms, _dusk) = (lamp, tops, _options.Darkness / 100f, here, rooms, dusk);
         Stand(bodies);
-        (_changes, _flying) = (changes * 2 + (Solids.Block ? 1 : 0), sparks);
+        _flying = sparks;
+        StandIn(at, changes * 2 + (Solids.Block ? 1 : 0), torches);
         _flames.Look(sparks, bodies, 0, 0);
         _link = sparks.Length > 0 ? Figure.OfLink() : null;
         // Where the game keeps it dark and does the lighting, it is told of them.
-        if (dusk > 0)
+        if (dusk <= 0)
+            _pools.Clear();
+        else
+        {
+            var view = Game.World.View;
+            _pools.Step(here?.Room ?? 0, view.X, view.Y, view.Width, view.Height, torches, _flames.Burning(sparks));
             foreach (var s in sparks.Where(s => s.Much > 0))
                 Game.World.Lights.Glow(s.X, s.Y, s.Reach, strength: Math.Min(1, s.Much));
+        }
     }
 
     // What is drawn over Link outdoors (Outside.Over), none indoors.
@@ -419,6 +453,9 @@ public sealed class Shade
 
     // ---- Off the joined floors ----
 
+    // How much of the game's light around flames counts in a dark room: right by them, and wide around.
+    private const float NearFlames = 1.6f, AroundFlames = 0.7f;
+
     private void Plain()
     {
         int x0 = _view.X, y0 = _view.Y, x1 = x0 + _view.Width, y1 = y0 + _view.Height;
@@ -438,13 +475,13 @@ public sealed class Shade
             Glows(x0, y0, x1, y1, 1);
             return;
         }
-        // The game's own lights, less what does not get there.
+        // The game's own lights, less what does not get there. (What it spreads around flames gets everywhere: nothing is darker than by that.)
         var lit = AroundSparks(Glow.All);
         if (lamp)
             lit.Add(Around());
         Lay(x0, y0, x1, y1, lit,
-            (x, y) => All(x, y) is > 0.004f and var all ? Math.Max(0, 1 - Bright(Got(x, y) * (1 - UnderTop(x, y))) / Bright(all)) : 0,
-            (x, y, light) => Math.Max(0, 1 - (Bright(0) + light * (Bright(1) - Bright(0))) / Bright(All(x, y))), null, 0, Glow.All);
+            (x, y) => All(x, y) is > 0.004f and var all ? Less(Got(x, y) * (1 - UnderTop(x, y)), all, _pools.At(x, y)) : 0,
+            OfSprite, null, 0, Glow.All);
         Glows(x0, y0, x1, y1, InDark);
 
         float Cone(int x, int y) => lamp ? Light.Cone(x - _lamp.X, y - _lamp.Y, _lamp.FaceX, _lamp.FaceY) * _lamp.Flicker : 0;
@@ -467,7 +504,14 @@ public sealed class Shade
                 got = Math.Max(got, SparkAt(i, x, y));
             return got;
         }
-        float Bright(float light) => Light.Seen(Math.Min(1, _dusk + light));
+        float OfSprite(int x, int y, float light)
+        {
+            var pool = _pools.At(x, y);
+            float none = Bright(0, pool);
+            return Math.Max(0, 1 - (none + light * (Bright(1, pool) - none)) / Bright(All(x, y), pool));
+        }
+        float Less(float got, float all, (float, float) pool) => got >= all ? 0 : Math.Max(0, 1 - Bright(got, pool) / Bright(all, pool));
+        float Bright(float light, (float Near, float Wide) pool) => Light.Seen(Math.Min(1, _dusk + light + pool.Near * NearFlames) + pool.Wide * AroundFlames);
     }
 
     // ---- The dark ----

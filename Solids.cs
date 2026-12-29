@@ -52,6 +52,7 @@ public static class Solids
         {
             var own = tiles.Slice(level * layer, layer);
             var to = kinds.Slice(level * layer, layer);
+            OpenSecondTier(own, to, side);
             for (int i = 0; i < layer; i++)
                 if (own[i] is >= 0x28 and <= 0x2b)
                     FindFace(own, to, side, i, own[i] >= 0x2a);
@@ -59,6 +60,87 @@ public static class Solids
         for (int i = 0; i < layer; i++)
             if (tiles[i] == 0x1c && kinds[layer + i] != Wall)
                 kinds[i] = Below;
+    }
+
+    // A wall two tiers high with nothing but rock behind it: its face goes on to the upper tier's edge, and is lit up to there.
+    private static void OpenSecondTier(ReadOnlySpan<byte> own, Span<byte> to, int side)
+    {
+        static bool IsRock(byte tile) => tile is >= 0x01 and <= 0x03;
+        const int Deepest = 5;
+        var open = new HashSet<int>();
+        var behind = new HashSet<int>();
+        Span<int> line = stackalloc int[Deepest + 1];
+        for (int i = 0; i < own.Length; i++)
+        {
+            byte tile = own[i];
+            for (int way = 0; way < 4; way++)
+            {
+                bool sideways = way < 2;
+                int step = way % 2 * 2 - 1, place = sideways ? i % side : i / side;
+                if (place + step * Deepest < 0 || place + step * Deepest >= side)
+                    continue;
+                for (int n = 0; n <= Deepest; n++)
+                    line[n] = i + step * n * (sideways ? 1 : side);
+                // Straight: its edge, rock, a ledge, the upper edge, rock.
+                if (tile == 0x04 && IsRock(own[line[1]]) && own[line[2]] is >= 0x28 and <= 0x2b && own[line[3]] == 0x04 && IsRock(own[line[4]]))
+                {
+                    for (int n = 1; n <= 3; n++)
+                        open.Add(line[n]);
+                    behind.Add(line[4]);
+                }
+                // Slanted: its edge in two tiles, two of rock, the upper edge, rock.
+                else if (sideways && tile is >= 0x10 and <= 0x13 && (tile & 1) * 2 - 1 == step && own[line[1]] == tile + 8
+                    && IsRock(own[line[2]]) && IsRock(own[line[3]]) && own[line[4]] == tile + 8 && IsRock(own[line[5]]))
+                {
+                    for (int n = 1; n <= 4; n++)
+                        open.Add(line[n]);
+                    behind.Add(line[5]);
+                }
+            }
+        }
+        if (open.Count == 0)
+            return;
+        // All of the rock behind.
+        var rest = new Stack<int>(behind);
+        while (rest.TryPop(out int i))
+            for (int way = 0; way < 4; way++)
+                if (Next(i, way, 1) is >= 0 and var n && IsRock(own[n]) && behind.Add(n))
+                    rest.Push(n);
+        // The corners between two such walls.
+        const int Thick = 3;
+        var corners = new List<int>();
+        for (int i = 0; i < own.Length; i++)
+            if (!open.Contains(i) && !behind.Contains(i) && to[i] != Low && (Near(i, 0) || Near(i, 1)) && (Near(i, 2) || Near(i, 3)))
+                corners.Add(i);
+        // What is left of the rock between the tiers, where a slanted wall meets a straight one.
+        var edge = open.ToList();
+        for (int far = 0; far < Thick; far++)
+        {
+            var more = new List<int>();
+            foreach (int i in edge)
+                for (int way = 0; way < 4; way++)
+                    if (Next(i, way, 1) is >= 0 and var n && to[n] == Wall && !open.Contains(n) && !behind.Contains(n) && !more.Contains(n))
+                        more.Add(n);
+            corners.AddRange(more);
+            edge = more;
+        }
+        foreach (int i in open)
+            to[i] = Free;
+        foreach (int i in corners)
+            to[i] = Free;
+
+        int Next(int i, int way, int far)
+        {
+            int step = (way % 2 * 2 - 1) * far, place = (way < 2 ? i % side : i / side) + step;
+            return place < 0 || place >= side ? -1 : i + step * (way < 2 ? 1 : side);
+        }
+        bool Near(int i, int way)
+        {
+            for (int far = 1; far <= Thick; far++)
+                if (Next(i, way, far) is >= 0 and var n && open.Contains(n))
+                    return true;
+            return false;
+        }
     }
 
     // A ledge's tile, and the wall right behind it with a floor past that. On to the next one too, across stairs through it.

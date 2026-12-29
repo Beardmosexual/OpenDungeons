@@ -99,6 +99,9 @@ public sealed class FloorMap
     /// <summary>The first tile of each flame that always burns in a room, those of the torches on its walls too: each is two by two.</summary>
     public readonly Dictionary<int, (int X, int Y)[]> Fires = new();
 
+    /// <summary>The same for a room by itself.</summary>
+    public static (int X, int Y)[] FiresOf(RoomDefinition room) => room.Objects.SelectMany(l => l).SelectMany(Flames).ToArray();
+
     private static IEnumerable<(int X, int Y)> Flames(RoomObject o)
     {
         const int Apart = 12;
@@ -147,7 +150,7 @@ public sealed class FloorMap
             Rules[r] = RulesOf(r, rooms[r]);
             Torches[r] = rooms[r].Torches.ToArray();
             Burning[r] = rooms[r].Objects.Sum(l => l.Count(o => (int?)o.SingleId == BurningTorch));
-            Fires[r] = rooms[r].Objects.SelectMany(l => l).SelectMany(Flames).ToArray();
+            Fires[r] = FiresOf(rooms[r]);
             Sprites[r] = rooms[r].Sprites.ToArray();
         }
         foreach (int r in plan.Rooms)

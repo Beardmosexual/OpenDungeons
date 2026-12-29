@@ -6,7 +6,7 @@ namespace OpenInteriors;
 public sealed class Flames
 {
     // A piece of the picture: its place from its light, which of its pixels are drawn.
-    private readonly record struct Piece(int Spark, int X, int Y, int Size, bool[] There);
+    private readonly record struct Piece(int Spark, int X, int Y, int Size, bool[] There, float[] Fire);
 
     private const int Pieces = 128, PieceTable = 0x800, SizeTable = 0xa20,  LinkColors = 7;
     // The game's pictures of explosions, the same ones for all of them, of the pillars of fire of Bombos and of the Ether's lightning.
@@ -14,7 +14,7 @@ public sealed class Flames
     // The blade in Link's hand.
     private static readonly HashSet<int> Blade = new() { 0x05, 0x06, 0x15 };
     private readonly List<Piece> _pieces = new();
-    private readonly Dictionary<int, bool[]> _shapes = new();
+    private readonly Dictionary<int, (bool[] There, float[] Fire)> _shapes = new();
     private Spark[] _sparks = Array.Empty<Spark>();
 
     /// <summary>The middle of the blade as it is drawn, in the world; none when he has it put away.</summary>
@@ -66,15 +66,25 @@ public sealed class Flames
             if (best < 0 || !explosion && bodies.Any(b => Math.Max(Math.Abs(b.X - sparks[best].X - dx - size / 2), Math.Abs(b.Y - sparks[best].Y - dy - size / 2)) < near))
                 continue;
             int look = tile | size << 9 | (flags & 0xc0) << 8;
-            if (!_shapes.TryGetValue(look, out var there))
+            if (!_shapes.TryGetValue(look, out var shape))
             {
-                there = Array.ConvertAll(Game.Graphics.SpriteChars(tile, size, flags >> 1 & 7, (flags & 0x40) != 0).GetPixels(), c => c >> 24 != 0);
+                var pixels = Game.Graphics.SpriteChars(tile, size, flags >> 1 & 7, (flags & 0x40) != 0).GetPixels();
                 if ((flags & 0x80) != 0)
-                    there = Enumerable.Range(0, there.Length).Select(i => there[(size - 1 - i / size) * size + i % size]).ToArray();
-                _shapes[look] = there;
+                    pixels = Enumerable.Range(0, pixels.Length).Select(i => pixels[(size - 1 - i / size) * size + i % size]).ToArray();
+                _shapes[look] = shape = (Array.ConvertAll(pixels, c => c >> 24 != 0), Array.ConvertAll(pixels, Pools.FireOf));
             }
-            _pieces.Add(new Piece(best, dx, dy, size, there));
+            _pieces.Add(new Piece(best, dx, dy, size, shape.There, shape.Fire));
         }
+    }
+
+    /// <summary>The pixels of what burns, after <see cref="Look"/>: those the game lights the dark by itself.</summary>
+    public IEnumerable<Pools.Pixel> Burning(Spark[] sparks)
+    {
+        foreach (var p in _pieces)
+            if ((sparks[p.Spark].Of & (Glow.Fire | Glow.Blast)) != 0)
+                for (int i = 0; i < p.Fire.Length; i++)
+                    if (p.Fire[i] != 0)
+                        yield return new Pools.Pixel(sparks[p.Spark].X + p.X + i % p.Size, sparks[p.Spark].Y + p.Y + i / p.Size, p.Fire[i]);
     }
 
     /// <summary>Where the lights are in the picture, what is in sight of the floor, and whether something hides a point of a level.</summary>

@@ -35,6 +35,7 @@ public sealed class Beams
 
     public void Restore(string[] saved)
     {
+        _looked = -1;
         foreach (string line in saved ?? Array.Empty<string>())
         {
             var parts = line.Split(':');
@@ -43,13 +44,21 @@ public sealed class Beams
         }
     }
 
+    // The room looked at last, and its tiles then.
+    private int _looked = -1;
+    private byte[] _tiles;
+
     /// <summary>The room the game has loaded: looks at its tiles.</summary>
     public void Look(int room, Func<int, byte> tiles)
     {
         var now = new byte[Layer * 2];
         for (int i = 0; i < now.Length; i++)
             now[i] = tiles(i);
+        // (Looked at often, and seldom another.)
+        if (room == _looked && _solid.ContainsKey(room) && now.AsSpan().SequenceEqual(_tiles))
+            return;
         var tiled = now.ToArray();
+        (_looked, _tiles) = (room, tiled);
         for (int level = 0; level < 2; level++)
             Solids.Sort(now.AsSpan(level * Layer, Layer), Side);
         Solids.SortLevels(tiled, now, Side);

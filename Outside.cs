@@ -57,8 +57,22 @@ public sealed class Outside
             ? Bodies.Seen(0, 0, s => s.NotAnEnemy && s.PlacementIndex < 0 && s.Kind == ActorKind.Enemy, (x, y) => lit && Near(x, y, lamp.X, lamp.Y, Light.LampLength) || sparks.Any(s => Near(x, y, s.X, s.Y, s.Reach)))
             : Array.Empty<Body>();
         _shade.DrawPlain(_tops, inside ? (_room, (_room & 15) * Side * Tile, (_room >> 4) * Side * Tile) : null, Rooms(_options.DarkTops && inside && !dark), dark ? Light.Dusk(torches) : 0,
-                         At, _changes, bodies, lamp, sparks, inside ? null : Over);
+                         At, _changes, bodies, lamp, sparks, inside ? null : Over, dark ? Torches(m) : Array.Empty<(int, int)>());
     }
+
+    // The flames of the room that always burn, and the torches lit now: their middles.
+    private (int X, int Y)[] Torches(GameMemory m)
+    {
+        const int Middle = 8;
+        if (_room < 0)
+            return Array.Empty<(int, int)>();
+        if (_burning.Room != _room)
+            _burning = (_room, FloorMap.FiresOf(Game.World.Rooms[(RoomId)_room].Definition));
+        return _burning.Fires.Concat(Enumerable.Range(0, 16).Select(i => (int)m.Get_dung_object_tilemap_pos(i)).Where(t => (t & 0x8000) != 0).Select(t => ((t >> 1) % Side, (t >> 1 & Layer - 1) / Side)))
+            .Select(t => ((_room & 15) * Side * Tile + t.Item1 * Tile + Middle, (_room >> 4) * Side * Tile + t.Item2 * Tile + Middle)).ToArray();
+    }
+
+    private (int Room, (int X, int Y)[] Fires) _burning = (-1, Array.Empty<(int, int)>());
 
     /// <summary>The room he was in last, off the joined floors.</summary>
     public List<(int, int, int)> Last() => _lastTops ? Rooms(true) : new();
