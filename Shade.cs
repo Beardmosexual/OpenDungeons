@@ -16,7 +16,7 @@ public readonly record struct Lamp(int X, int Y, int FaceX, int FaceY, float Fli
 public sealed class Shade
 {
     // Black, or a light's color put on what is there.
-    private readonly record struct Patch(int X, int Y, int W, int H, float Alpha, Glow Of = 0);
+    private readonly record struct Patch(int X, int Y, int W, int H, float Alpha, Glow Of = 0, Color? Paint = null);
 
     // The lamp's light by day, and what fire and magic add to what is around them.
     public static (int Red, int Green, int Blue) ColorOf(Glow of) => of switch
@@ -104,7 +104,7 @@ public sealed class Shade
         _hudDown = HudDown();
         (_lamp, _beams, _tops, _topDark) = (lamp, beams, tops, shadeTops ? _options.Darkness / 100f : 0);
         Stand(bodies);
-        (_at, _changes, _flying) = (beams.At, beams.Changes, sparks);
+        (_at, _changes, _flying) = (beams.WithLevels, beams.Changes, sparks);
         _flames.Look(sparks, bodies, originX, originY);
         _link = Figure.OfLink();
         beams.Walk(_bodies);
@@ -361,6 +361,8 @@ public sealed class Shade
     // A quarter's, on what is not as dark already.
     private void TopsOf(int room, int quarter, int x, int y, float dark)
     {
+        if (quarter == 2 && _tops.HasRound(room) && _topDark > 0)
+            RoundTower(x, y - 256);
         if (dark >= _topDark || _tops.Of(room, quarter) is not { } pieces)
             return;
         float much = (_topDark - dark) / (1 - dark);
@@ -368,6 +370,15 @@ public sealed class Shade
         foreach (var p in pieces)
             if (x + p.X < x1 && x + p.X + p.W > x0 && y + p.Y < y1 && y + p.Y + p.H > y0)
                 _patches.Add(new Patch(x + p.X, y + p.Y, p.W, p.H, Tops.Shade(p.Alpha, p.Even, much)));
+    }
+
+    // The dark round the castle tower's highest room, as bright as the screen is.
+    private void RoundTower(int x, int y)
+    {
+        const int Full = 15;
+        float lit = Math.Min(1, (Game.Memory.INIDISP_copy & Full) / (float)Full) * Below.Fade;
+        foreach (var (p, light) in Tops.Round())
+            _patches.Add(new Patch(x + p.X, y + p.Y, p.W, p.H, 1, 0, new Color((int)(Tops.Red * light * lit), (int)(Tops.Green * light * lit), (int)(Tops.Blue * light * lit))));
     }
 
     // Under a bridge or a ledge: what is lit on the lower level is not seen there. Nor is the way under a roof outdoors.
@@ -738,7 +749,7 @@ public sealed class Shade
                 continue;
             // (No alpha: added to what is there.)
             var (red, green, blue) = ColorOf(a.Of);
-            var c = a.Of != 0 ? new Color((int)(a.Alpha * red), (int)(a.Alpha * green), (int)(a.Alpha * blue), 0) : new Color(0, 0, 0, (int)(a.Alpha * 255));
+            var c = a.Paint is { } paint ? paint : a.Of != 0 ? new Color((int)(a.Alpha * red), (int)(a.Alpha * green), (int)(a.Alpha * blue), 0) : new Color(0, 0, 0, (int)(a.Alpha * 255));
             // Around the HUD's own pixels, row by row where it has some.
             for (int y = t, end; y < b; y = end)
             {

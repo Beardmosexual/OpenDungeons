@@ -93,6 +93,8 @@ public sealed class Tops
         var caps = new bool[Side * Side];
         for (int i = 0; i <= last; i++)
             caps[i] = IsCap(words(i), out int dx, out int dy) && IsAt(now, i % Side + dx, i / Side + dy);
+        if (room == Tower && _isTower != (_isTower = IsTower(room, words)))
+            _pieces.Remove(room);
         if (_tops.TryGetValue(room, out var before) && now.AsSpan().SequenceEqual(before) && _caps.TryGetValue(room, out before) && caps.AsSpan().SequenceEqual(before))
             return;
         _tops[room] = now;
@@ -107,15 +109,103 @@ public sealed class Tops
             return null;
         if (!_pieces.TryGetValue(room, out var quarters))
             _pieces[room] = quarters = new List<Piece>[4];
-        return quarters[quarter] ??= Make(tops, _caps.GetValueOrDefault(room), HasLine(room), (quarter & 1) * Quarter, (quarter >> 1) * Quarter);
+        return quarters[quarter] ??= Make(tops, CapsOf(room), HasLine(room), HasRound(room), (quarter & 1) * Quarter, (quarter >> 1) * Quarter);
     }
+
+    // ---- The room at the top of the castle's tower ----
+
+    /// <summary>The castle tower's highest room: its windows and what is round it show the plain sky. Round it is dark instead, as if
+    /// it were a wall's top, and the windows stay.</summary>
+    public const int Tower = 0x20;
+
+    /// <summary>The color next to its walls.</summary>
+    public const int Red = 19, Green = 17, Blue = 12;
+
+    // The quarter it fills, and the darkness round it: so many steps of so many pixels, from its color to black.
+    private const int Rings = 6, Ring = 4, Past = 256, Tile = 8, Strip = 352, StripEnd = 448;
+    private static readonly List<(Piece Place, float Light)>[] _round = new List<(Piece, float)>[2];
+
+    /// <summary>What is round the tower's room, in pixels from the room's top left: how much is left of the color in each piece.
+    /// <paramref name="up"/>: how far up its tiles are shown.</summary>
+    public static List<(Piece Place, float Light)> Round(int up = Up)
+    {
+        if (_round[up] != null)
+            return _round[up];
+        const int Down = Quarter, Bottom = 240;
+        // (Next to it lies a strip of another room, never entered: that stays as it is.)
+        var round = new List<(Piece, float)>();
+        for (int y = 0; y < Bottom; y++)
+            for (int x = -Past, end; x < Side * Tile; x = end)
+            {
+                float light = Outside(x, y + up);
+                for (end = x + 1; end < Side * Tile && Outside(end, y + up) == light;)
+                    end++;
+                if (light < 0)
+                    continue;
+                int same = round.FindLastIndex(r => r.Item1.X == x && r.Item1.W == end - x && r.Item1.Y + r.Item1.H == Down + y && r.Item2 == light);
+                if (same >= 0)
+                    round[same] = (round[same].Item1 with { H = round[same].Item1.H + 1 }, light);
+                else
+                    round.Add((new Piece(x, Down + y, end - x, 1, 1, 1), light));
+            }
+        return _round[up] = round;
+    }
+
+    // The tops of the pillars between its windows, a tile of each: those above, and those at the left and the right.
+    private const int TowerCap = 0x180, TowerSide = 0x181, SkyTile = 0x0c9;
+    private static readonly bool[] _towerCaps = CapsOfTower(), _sky = Enumerable.Range(0, Side * Side)
+        .Select(i => i % Side < Side / 2 && i / Side is >= Side / 2 and < Side - 2 && Outside(i % Side * Tile + 3, i / Side * Tile - Quarter + 3) >= 0 && Outside(i % Side * Tile + 4, i / Side * Tile - Quarter + 4) >= 0).ToArray();
+
+    private static bool[] CapsOfTower()
+    {
+        const int Above = 36, Left = 2, Right = 29;
+        var caps = new bool[Side * Side];
+        foreach (int x in new[] { 9, 15, 21 })
+            caps[Above * Side + x] = caps[Above * Side + x + 1] = true;
+        foreach (int y in new[] { 43, 49, 55 })
+            foreach (int x in new[] { Left, Right })
+                caps[y * Side + x] = caps[(y + 1) * Side + x] = true;
+        return caps;
+    }
+
+    // A hack can have another room there.
+    private static bool IsTower(int room, Func<int, ushort> words)
+    {
+        const int Number = 0x3ff;
+        return room == Tower && Enumerable.Range(0, Side * Side).All(i => !_towerCaps[i] || (words(i) & Number) is TowerCap or TowerSide)
+            && Enumerable.Range(Side / 2 + 4, Side / 2 - 6).All(y => (words(y * Side) & Number) == SkyTile);
+    }
+
+    private bool _isTower;
+
+    /// <summary>A room is the one at the top of the castle's tower, as the game has it.</summary>
+    public bool HasRound(int room) => room == Tower && _isTower;
+
+    /// <summary>How dark the pillars between its windows are at a point.</summary>
+    public static float OnTower(int x, int y) => OnPillar(_sky, _towerCaps, x, y);
+
+    // How much of the color there is at a point of its quarter, -1 inside its walls.
+    private static float Outside(int x, int y)
+    {
+        // Its walls: how far they are from its middle, above and at the sides, and where those go that run aslant.
+        const float Middle = 128, Wide = 112, Top = 32, Slant = 24, Half = 0.7071f, Outline = 0.5f;
+        float wide = Math.Abs(x + 0.5f - Middle), down = y + 0.5f, off = Math.Max(Math.Max(wide - Wide, (wide - down - Slant) * Half), Top - down);
+        // (Aslant it takes the wall's own dark outline too: a filter mixes that with the sky behind it.)
+        if (off <= 0 && (wide - down - Slant) * Half > -Outline && wide < Wide && down > Top)
+            off = Outline / 2;
+        return off <= 0 || x is >= Strip and < StripEnd ? -1 : Math.Max(0, 1 - MathF.Floor(off / Ring) / Rings);
+    }
+
+    private bool IsRound(int room, int x, int y) => HasRound(room) && y >= Quarter && y < Quarter + 240 && Outside(x, y - Quarter + Up) >= 0;
+
+    private bool[] CapsOf(int room) => HasRound(room) ? _towerCaps : _caps.GetValueOrDefault(room);
 
     /// <summary>A room's upper level hides its lower one at a point.</summary>
     public bool Covers(int room, int x, int y) => _upper.TryGetValue(room, out var upper) && upper[(y >> 3) * Side + (x >> 3)];
 
     /// <summary>How dark a point of a room is for it, 0 to 1.</summary>
     public float At(int room, int x, int y) =>
-        _tops.TryGetValue(room, out var tops) ? Alpha(tops, _caps.GetValueOrDefault(room), x, y) : 0;
+        IsRound(room, x, y) ? 1 : _tops.TryGetValue(room, out var tops) ? Alpha(tops, CapsOf(room), x, y, HasRound(room)) : 0;
 
     /// <summary>Half of a pillar's top, the same tiles in every dungeon, and on which side of it the wall's top is.</summary>
     public static bool IsCap(int word, out int dx, out int dy)
@@ -136,8 +226,8 @@ public sealed class Tops
     public static bool IsAt(bool[] tops, int x, int y) => x >= 0 && y >= 0 && x < Side && y < Side && tops[y * Side + x];
 
     /// <summary>Full on them, and a soft edge on what is next to them. <paramref name="caps"/>: the tiles of the pillars' tops, if known.</summary>
-    public static float Alpha(bool[] tops, bool[] caps, int x, int y) =>
-        caps == null ? Alpha(tops, x, y) : Math.Max(Alpha(tops, x, y), OnPillar(tops, caps, x, y));
+    public static float Alpha(bool[] tops, bool[] caps, int x, int y, bool tower = false) =>
+        caps == null ? Alpha(tops, x, y) : Math.Max(Alpha(tops, x, y), tower ? OnTower(x, y) : OnPillar(tops, caps, x, y));
 
     // The same on a pillar: its top is dark, and what is in front of it less and less. The wall beside it stays as it is.
     private static float OnPillar(bool[] tops, bool[] caps, int x, int y)
@@ -241,7 +331,7 @@ public sealed class Tops
     }
 
     // In as few rectangles as come easily: rows of one shade, those under one another together.
-    private static List<Piece> Make(bool[] tops, bool[] caps, bool line, int left, int top)
+    private static List<Piece> Make(bool[] tops, bool[] caps, bool line, bool tower, int left, int top)
     {
         // (Only what is next to a pillar's top asks for it: a floor's shade is made while the game runs.)
         var near = new bool[Side * Side];
@@ -254,7 +344,7 @@ public sealed class Tops
             for (int x = 0; x < Quarter; x++)
             {
                 bool by = near[(top + y >> 3) * Side + (left + x >> 3)];
-                int a = (int)MathF.Round(Alpha(tops, by ? caps : null, left + x, top + y) * Levels);
+                int a = (int)MathF.Round(Alpha(tops, by ? caps : null, left + x, top + y, tower) * Levels);
                 level[y * Quarter + x] = (byte)(a > 0 && by && line ? a + (Levels + 1) * EvenStep(tops, caps, left + x, top + y + Up) : a);
             }
         var pieces = new List<Piece>();

@@ -127,6 +127,21 @@ public sealed class Sight
                 picture[i] = picture[i] & 0xff000000 | color & 0xffffff;
         if (tops)
             Darken(picture, floor, Caps, Tops.HasLine(room));
+        if (tops && room == Tops.Tower)
+        {
+            for (int y = Side / 2; y < Side; y++)
+                for (int x = 0; x < Side / 2; x++)
+                    if (Tops.OnTower(x, y) is > 0 and var dark)
+                    {
+                        ref uint c = ref picture[y * Side + x];
+                        float left = 1 - dark * _options.Darkness / 100f;
+                        c = 0xff000000 | (uint)((c & 0xff) * left) | (uint)((c >> 8 & 0xff) * left) << 8 | (uint)((c >> 16 & 0xff) * left) << 16;
+                    }
+            foreach (var (p, light) in Tops.Round(0))
+                for (int y = p.Y; y < p.Y + p.H; y++)
+                    for (int x = Math.Max(0, p.X); x < p.X + p.W; x++)
+                        picture[y * Side + x] = 0xff000000 | (uint)(Tops.Red * light) | (uint)(Tops.Green * light) << 8 | (uint)(Tops.Blue * light) << 16;
+        }
         return picture;
 
         // A pillar's top as this room has it, in every way round. (In one of two sets of colors.)

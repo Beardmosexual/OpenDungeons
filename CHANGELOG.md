@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.31
+
+With "Dark wall tops" on, it is dark all around the room at the top of the Castle Tower, where Link fights Agahnim, in place of the plain blue, and the tops of the pillars there are dark too. The windows stay. It is the same on the HD dungeon map. Link's lantern now lights the floor below a ledge too, a bit weaker. In Parallel Worlds, rooms with an opening instead of a door let Link through again.
+
 ## 2.0.30
 
 In the Parallel Worlds hack, a door that shuts behind Link lets him through first, as in the room before its Sanctuary. In a joined room it stopped him like a wall when it was at the top or bottom of a room.

@@ -31,7 +31,7 @@ public sealed class Beams
     // ---- What is in the way ----
 
     /// <summary>What is known, for a state: a line for each dark room, two tiles a letter.</summary>
-    public string[] Save() => _solid.Where(p => _map.Rules[p.Key].Dark).Select(p => p.Key + ":" + string.Concat(Enumerable.Range(0, Layer).Select(i => (char)('a' + p.Value[i * 2] + p.Value[i * 2 + 1] * 3)))).ToArray();
+    public string[] Save() => _solid.Where(p => _map.Rules[p.Key].Dark).Select(p => p.Key + ":" + string.Concat(Enumerable.Range(0, Layer).Select(i => (char)('a' + Solids.Plain(p.Value[i * 2]) + Solids.Plain(p.Value[i * 2 + 1]) * 3)))).ToArray();
 
     public void Restore(string[] saved)
     {
@@ -49,8 +49,10 @@ public sealed class Beams
         var now = new byte[Layer * 2];
         for (int i = 0; i < now.Length; i++)
             now[i] = tiles(i);
+        var tiled = now.ToArray();
         for (int level = 0; level < 2; level++)
             Solids.Sort(now.AsSpan(level * Layer, Layer), Side);
+        Solids.SortLevels(tiled, now, Side);
         if (!_solid.TryGetValue(room, out var before) || !now.AsSpan().SequenceEqual(before))
             Know(room, now);
     }
@@ -67,7 +69,10 @@ public sealed class Beams
     public int Changes => _changes.Values.Sum() * 2 + (Solids.Block ? 1 : 0);
 
     /// <summary>What is in the way at a point of the floor. A room not known stops nothing.</summary>
-    public byte At(int level, float x, float y)
+    public byte At(int level, float x, float y) => Solids.Plain(WithLevels(level, x, y));
+
+    /// <summary>The same, with the ways down to a lower floor.</summary>
+    public byte WithLevels(int level, float x, float y)
     {
         int zone = _map.ZoneAt((int)x, (int)y);
         if (zone < 0 || !_solid.TryGetValue(_map.Zones[zone].Room, out var solid))

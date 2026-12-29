@@ -8,7 +8,7 @@ namespace OpenInteriors;
 /// </summary>
 public sealed class Exits
 {
-    private const int Play = 7, Glide = 4, Back = 12, HalfWide = 28, Page = 256, Low = 0x110;
+    private const int Play = 7, Glide = 4, Back = 12, HalfWide = 28, Page = 256, Low = 0x110, RoomSize = 512;
     // How far from the edge he is let go, by side: the game has him leave from 30, 16, 16 and 13.
     private static readonly int[] Near = { 46, 34, 34, 34 };
     // As the game has them: up, down, left, right.
@@ -54,6 +54,7 @@ public sealed class Exits
         var m = Game.Memory;
         var by = map.Leaves.Find(l => l.Room == room && Beside(l, originX, originY) < HalfWide
                                       && Far(l, originX, originY) is > 0 and var far && far <= Near[l.Side] && (m.link_direction_last & Going[l.Side]) != 0);
+        by ??= OpenEdge(map, room, originX, originY);
         if (by == null)
             return false;
         // The view goes into the room first, as it does at the outer edges.
@@ -70,6 +71,47 @@ public sealed class Exits
         Set(map, 1, 1);
         return true;
     }
+
+    // A hack's floors may go on over the edge of a room with no door there, which the rooms' lists do not tell (see Floors.Gaps): the way
+    // the game takes there, when he walks to such an edge that is not the floor's own.
+    private static Leave OpenEdge(FloorMap map, int room, int originX, int originY)
+    {
+        const int Tile = 8, Side = 64, Level = 0x1000, Door = 40;
+        if (!Hack.On)
+            return null;
+        var m = Game.Memory;
+        int left = map.RoomX(room), top = map.RoomY(room), x = Game.Link.X + 8 - originX, y = Game.Link.Y + 12 - originY;
+        for (int side = 0; side < 4; side++)
+        {
+            bool vertical = side < 2, far = side is 1 or 3;
+            int edge = (vertical ? top : left) + (far ? RoomSize : 0), size = (vertical ? map.Height : map.Width) * RoomSize;
+            if ((m.link_direction_last & Going[side]) == 0 || edge <= 0 || edge >= size)
+                continue;
+            // (Into a room of the same floor he just walks.)
+            if (map.Plan.Rooms.Contains(room + side switch { 0 => -16, 1 => 16, 2 => -1, _ => 1 }))
+                continue;
+            var by = new Leave(room, side, vertical ? x : edge, vertical ? edge : y);
+            int away = Far(by, originX, originY);
+            if (away <= 0 || away > Near[side] || map.Doorways.Exists(w => w.Vertical == vertical && Math.Abs(w.X - by.X) < Door && Math.Abs(w.Y - by.Y) < Door))
+                continue;
+            // Floor from him to the edge, as wide as he is.
+            int across = ((vertical ? x - left : y - top) - Tile / 2) / Tile, from = (vertical ? y - top : x - left) / Tile, to = far ? Side - 1 : 0;
+            bool open = across >= 0 && across + 1 < Side && from is >= 0 and < Side;
+            for (int at = from; open; at += far ? 1 : -1)
+            {
+                for (int i = across; i <= across + 1; i++)
+                    open &= IsFloor(m.dung_bg2_attr_table[(m.link_is_on_lower_level != 0 ? Level : 0) + (vertical ? at * Side + i : i * Side + at)]);
+                if (at == to)
+                    break;
+            }
+            if (open)
+                return by;
+        }
+        return null;
+    }
+
+    // Plain floor, water, spikes, ice, grass and the like.
+    private static bool IsFloor(byte tile) => tile is 0x00 or 0x08 or 0x09 or 0x0d or 0x0e or 0x0f or 0x22 or >= 0x3a and <= 0x3c or 0x40 or 0x4b;
 
     // The view, both levels of it, and the places where it starts to follow him.
     public static void Move(GameMemory m, int toX, int toY)

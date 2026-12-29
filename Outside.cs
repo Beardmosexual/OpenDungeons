@@ -134,8 +134,11 @@ public sealed class Outside
         var now = new byte[Layer * levels];
         for (int i = 0; i < now.Length; i++)
             now[i] = tiles(i);
+        var tiled = now.ToArray();
         for (int level = 0; level < levels; level++)
             Solids.Sort(now.AsSpan(level * Layer, Layer), Side);
+        if (levels == 2)
+            Solids.SortLevels(tiled, now, Side);
         for (int i = 0; !_indoors && i < Layer; i++)
             if (_covers[i] && now[i] == Solids.Free)
                 now[i] = Solids.Under;

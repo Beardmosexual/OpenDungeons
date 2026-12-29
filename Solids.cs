@@ -7,6 +7,10 @@ public static class Solids
     public const byte Free = 0, Wall = 1, Low = 2;
     /// <summary>Free to walk, under a roof or a treetop outdoors: light goes on below it, out of sight.</summary>
     public const byte Under = 4;
+    /// <summary>The ways down to a lower floor, for Link's lamp: a ledge to jump off, the wall's face below it, and where the level
+    /// below is seen. To any other light (<see cref="Plain"/>) the face is a wall, and the others are free.</summary>
+    public const byte Ledge = 5, Face = 6, Below = 7;
+    public static byte Plain(byte kind) => kind switch { Face => Wall, Ledge or Below => Free, _ => kind };
     /// <summary>They are in the way of light; else it goes on through all of them.</summary>
     public static bool Block { get; set; } = true;
 
@@ -15,6 +19,11 @@ public static class Solids
     // The most tiles of a thing that stands free: a statue, a pillar, a tree's trunk.
     private const int Small = 16;
     private const int Into = 6;
+    // What is left of the lamp's light a level down, and in how many pixels it gets there.
+    private const float LevelDown = 0.7f;
+    private const int Dimming = 24;
+    // A wall's face below a ledge is at most so many tiles high, and stairs through the ledge so many wide.
+    private const int Tall = 4, Stairs = 4;
 
     /// <summary>A map of tiles by their behaviors, told apart.</summary>
     public static void Sort(Span<byte> kinds, int side)
@@ -22,6 +31,55 @@ public static class Solids
         for (int i = 0; i < kinds.Length; i++)
             kinds[i] = Kind(kinds[i]);
         FindLow(kinds, side);
+    }
+
+    /// <summary>
+    /// Indoors: finds the ways down in a room sorted before. <paramref name="tiles"/>: the behaviors of both its levels,
+    /// <paramref name="kinds"/>: what was made of them.
+    /// </summary>
+    public static void SortLevels(ReadOnlySpan<byte> tiles, Span<byte> kinds, int side)
+    {
+        int layer = side * side;
+        for (int level = 0; level < 2; level++)
+        {
+            var own = tiles.Slice(level * layer, layer);
+            var to = kinds.Slice(level * layer, layer);
+            for (int i = 0; i < layer; i++)
+                if (own[i] is >= 0x28 and <= 0x2b)
+                    FindFace(own, to, side, i, own[i] >= 0x2a);
+        }
+        for (int i = 0; i < layer; i++)
+            if (tiles[i] == 0x1c && kinds[layer + i] != Wall)
+                kinds[i] = Below;
+    }
+
+    // A ledge's tile, and the wall right behind it with a floor past that. On to the next one too, across stairs through it.
+    private static void FindFace(ReadOnlySpan<byte> own, Span<byte> to, int side, int at, bool sideways)
+    {
+        int along = sideways ? side : 1, across = sideways ? 1 : side, place = sideways ? at / side : at % side, line = sideways ? at % side : at / side;
+        int next = 1;
+        while (next <= Stairs + 1 && place + next < side && own[at + next * along] != own[at])
+            next++;
+        if (next > Stairs + 1 || place + next >= side)
+            next = 1;
+        for (int n = 0; n < next; n++)
+        {
+            int tile = at + n * along;
+            bool any = false;
+            foreach (int way in new[] { -1, 1 })
+            {
+                int far = 1;
+                while (far <= Tall && line + way * far is var l && l >= 0 && l < side && to[tile + way * far * across] is Wall or Face)
+                    far++;
+                if (far > Tall || line + way * far < 0 || line + way * far >= side)
+                    continue;
+                any |= far > 1;
+                for (int f = 1; f < far; f++)
+                    to[tile + way * f * across] = Face;
+            }
+            if (n > 0 || any)
+                to[tile] = Ledge;
+        }
     }
 
     // Walls and closed doors; chests, pots, bushes, signs, blocks, pegs and torches are low. Not pits, water, ledges, stairs.
@@ -82,20 +140,38 @@ public static class Solids
 
     /// <summary>
     /// How much of a light gets from one point to another. A light may start in something (Link by a wall, a door's side): that
-    /// does not count. <paramref name="at"/>: what is at a point.
+    /// does not count. <paramref name="at"/>: what is at a point. <paramref name="down"/>: it reaches down a level, weaker there.
     /// </summary>
-    public static float Trace(Func<float, float, byte> at, (float X, float Y) from, (float X, float Y) to, bool low = false)
+    public static float Trace(Func<float, float, byte> at, (float X, float Y) from, (float X, float Y) to, bool low = false, bool down = false)
     {
         if (!Block)
             return 1;
         float dx = to.X - from.X, dy = to.Y - from.Y, length = MathF.Sqrt(dx * dx + dy * dy), wall = 0, under = 0, light = 1;
         int steps = Math.Max(1, (int)(length / 2));
         float step = length / steps;
-        bool clear = false, roofed = false;
+        bool clear = false, roofed = false, jumped = false, atLedge = false;
+        float lower = 0;   // how far it has come on a lower floor
         for (int i = 0; i <= steps; i++)
         {
             float k = i / (float)steps;
             byte kind = at(from.X + dx * k, from.Y + dy * k);
+            if (down && kind is Ledge or Below or Face)
+            {
+                // Over a ledge it goes down the wall's face; from below it does not come up.
+                (jumped, atLedge) = kind == Ledge ? (true, true) : kind == Below ? (false, false) : (jumped, atLedge);
+                if (kind != Face || atLedge)
+                {
+                    clear = true;
+                    lower += step;
+                    continue;
+                }
+            }
+            else
+            {
+                atLedge = false;
+                lower = jumped ? lower + step : 0;
+            }
+            kind = Plain(kind);
             clear |= kind is Free or Under || length * k > 12;
             if (!clear)
                 continue;
@@ -114,7 +190,7 @@ public static class Solids
                 under = 0;
             }
         }
-        return roofed ? 0 : light * Light.Fade(wall, Into);
+        return roofed ? 0 : light * Light.Fade(wall, Into) * (1 - (1 - LevelDown) * Math.Min(1, lower / Dimming));
     }
 
     /// <summary>What the bodies in the way leave of it. What is lit from the front is lit whole: the shadow starts past it.</summary>
@@ -196,7 +272,7 @@ public sealed class LampReach
             return Solids.Trace((px, py) => at(lamp.Level, px, py), (lamp.X, lamp.Y + Feet), to, true);
         float x = lamp.X, y = lamp.Y + Feet, dx = to.X - x, dy = to.Y - y, length = Math.Max(1, MathF.Sqrt(dx * dx + dy * dy)), sum = 0;
         for (int i = -1; i <= 1; i++)
-            sum += Solids.Trace((px, py) => at(lamp.Level, px, py), (x - dy / length * Aside * i, y + dx / length * Aside * i), to);
+            sum += Solids.Trace((px, py) => at(lamp.Level, px, py), (x - dy / length * Aside * i, y + dx / length * Aside * i), to, down: true);
         return sum / 3;
     }
 }
