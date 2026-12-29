@@ -371,7 +371,7 @@ public sealed class Director
             var bodies = sparks.Length > 0 || _dark.Any(d => d > 0) || lamp.Flicker * lamp.InHand > 0
                 ? Bodies.Seen(_ox, _oy, _enemies.IsProbe, (x, y) => _map.ZoneAt((int)x, (int)y) is >= 0 and var z && _shown[z] > 0) : Array.Empty<Body>();
             _shade.Fires = Fires();
-            _shade.Draw(_map, _ox, _oy, _shown, _dark, _ways, _beams, _tops, _options.DarkTops && m.cur_palace_index_x2 != 0xff, bodies, lamp, sparks, _placed ? new() : Left());
+            _shade.Draw(_map, _ox, _oy, _shown, _dark, _ways, _beams, _tops, _options.DarkTops, bodies, lamp, sparks, _placed ? new() : Left());
         }
         else
             _shade.Clear();

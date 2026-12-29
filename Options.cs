@@ -48,7 +48,7 @@ public sealed class Options
         .Header("Rooms")
         .Toggle("Open Dungeons", () => Joined, v => Joined = v, "No screen transitions. Restart the game to apply.")
         .Toggle("Hide unexplored rooms", () => Hidden, v => Hidden = v, "Rooms stay black until you reach them.", () => Joined)
-        .Toggle("Dark wall tops", () => DarkTops, v => DarkTops = v, "Shades the tops of dungeon walls.")
+        .Toggle("Dark wall tops", () => DarkTops, v => DarkTops = v, "Shades the tops of the walls in dungeons, caves and houses.")
         .Toggle("Show floor below in pits", () => FloorBelow, v => FloorBelow = v, "Shows the room you would fall into. Applies to the next room.")
         .Toggle("HD Dungeon Maps", () => HdMap, v => HdMap = v, "The map button shows the dungeon's real rooms. Off: the game's own map.")
         .Toggle("Swap Dungeon Map Panels", () => SwapMap, v => SwapMap = v, "Puts the floors on the right and the info on the left.", () => HdMap)

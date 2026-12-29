@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.32
+
+"Dark wall tops" now works in caves and houses too. In Ganon's Tower, it is dark all around the room where Link fights Agahnim, and the tops of its pillars are dark, as in the Castle Tower. A door on the lower level that shut behind Link no longer opens again as he walks back up to it. In Parallel Worlds, a door that is on another level in the next room lets Link through again.
+
 ## 2.0.31
 
 With "Dark wall tops" on, it is dark all around the room at the top of the Castle Tower, where Link fights Agahnim, in place of the plain blue, and the tops of the pillars there are dark too. The windows stay. It is the same on the HD dungeon map. Link's lantern now lights the floor below a ledge too, a bit weaker. In Parallel Worlds, rooms with an opening instead of a door let Link through again.

@@ -188,6 +188,52 @@ public sealed class Doors
         }
     }
 
+    // A way between two rooms may be a door on the upper level in one and on the lower in the other. The game takes Link through
+    // such a wall between two rooms, on the level he is on; on a joined floor he has to walk, and the far door is wall to him.
+    // So the wall of the level a door is not on is open there while he comes through, and shut again once he is in the room, as
+    // in the game: from there it lets him through on the door's own level only, and only while the door is open.
+    private static void MendLevels(FloorMap map, int room, bool open, int x, int y)
+    {
+        const byte Wall = 1, Way = 0x80;
+        if (!Hack.On)
+            return;   // the original game's few are all walked on the lower level
+        var tiles = Game.Memory.dung_bg2_attr_table;
+        foreach (var way in map.Doorways)
+        {
+            if (!way.Outer || way.Faces.Count != 2 || way.Faces[0].Lower == way.Faces[1].Lower)
+                continue;
+            var face = way.Faces[0].Room == room ? way.Faces[0] : way.Faces[1];
+            if (face.Room != room || FloorMap.IsLock(face.Type))
+                continue;
+            // (Not while any of him is in it.)
+            bool lane = open || Math.Abs(way.X - x) < Reach && Math.Abs(way.Y - y) < Reach;
+            byte through = (byte)(Way + (face.Side < 2 ? 0 : 1) + (face.Lower ? 0 : 4));
+            foreach (int cell in Lane(face))
+            {
+                int at = cell + (face.Lower ? 0 : Painter.Level);
+                if (lane && tiles[at] is >= 1 and <= 3)
+                    tiles[at] = through;
+                else if (!lane && tiles[at] == through)
+                    tiles[at] = Wall;
+            }
+        }
+    }
+
+    // How near the line between two rooms he may still be in the wall.
+    private const int Reach = 72;
+
+    // The way through an outer door, from the door's inner edge to the edge of the room, as wide as he is.
+    private static IEnumerable<int> Lane(Face face)
+    {
+        const int Side = 64, Deep = 3;
+        int corner = Places[face.Side][face.Position] / 2, column = corner % Side, row = corner / Side;
+        bool vertical = face.Side < 2, far = face.Side is 1 or 3;
+        int start = vertical ? row : column, across = (vertical ? column : row) + 1;
+        for (int i = far ? start : 0; i < (far ? Side : start + Deep); i++)
+            for (int k = across; k <= across + 1; k++)
+                yield return vertical ? i * Side + k : k * Side + i;
+    }
+
     // The same in a wall to the north or south: two rows of the door go down a level, the third is its arch, over Link.
     private static void MendTrap(Painter painter, int corner, bool north)
     {
@@ -234,6 +280,7 @@ public sealed class Doors
     {
         var m = Game.Memory;
         MendTraps(painter);
+        MendLevels(map, room, zone == null || zone.Room != room || inDoorway || !settled, x, y);
         if (MoveSecondFaces(room))
             return;
         if (_wait > 0)
@@ -248,11 +295,19 @@ public sealed class Doors
         var rules = map.Rules[room];
         if (inDoorway)
         {
-            if (rules.HasShutters)
+            // (The frame of a door on the lower level begins before the door does: one shut behind him stays so as he walks up to it.)
+            const int Frame = 96;   // how far from the way a door's frame reaches, on the lower level
+            // (Only a shutter of the part he is in: one that belongs to the far side is raised, or it would hold him here.)
+            bool shutIn = _down == zone.Index && !_won.Contains(zone.Index)
+                && map.Doorways.Any(w => w.Shutters.Contains(zone.Index)
+                    && Math.Abs(w.Vertical ? w.Y - y : w.X - x) < Frame && Math.Abs(w.Vertical ? w.X - x : w.Y - y) < Frame / 3);
+            if (rules.HasShutters && !shutIn)
                 Raise(map, room, x, y);
             Spend(rules);
-            SetTags(rules.HasShutters ? (byte)RoomTag.ClearRoomToOpen : (byte)0, 0);
-            _down = _inside = -1;
+            SetTags(rules.HasShutters && !shutIn ? (byte)RoomTag.ClearRoomToOpen : (byte)0, 0);
+            _inside = -1;
+            if (!shutIn)
+                _down = -1;
             return;
         }
         if (!settled)

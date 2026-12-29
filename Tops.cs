@@ -93,8 +93,12 @@ public sealed class Tops
         var caps = new bool[Side * Side];
         for (int i = 0; i <= last; i++)
             caps[i] = IsCap(words(i), out int dx, out int dy) && IsAt(now, i % Side + dx, i / Side + dy);
-        if (room == Tower && _isTower != (_isTower = IsTower(room, words)))
+        if (IsTowerRoom(room) && IsTower(words) != _towers.Contains(room))
+        {
+            if (!_towers.Remove(room))
+                _towers.Add(room);
             _pieces.Remove(room);
+        }
         if (_tops.TryGetValue(room, out var before) && now.AsSpan().SequenceEqual(before) && _caps.TryGetValue(room, out before) && caps.AsSpan().SequenceEqual(before))
             return;
         _tops[room] = now;
@@ -112,11 +116,11 @@ public sealed class Tops
         return quarters[quarter] ??= Make(tops, CapsOf(room), HasLine(room), HasRound(room), (quarter & 1) * Quarter, (quarter >> 1) * Quarter);
     }
 
-    // ---- The room at the top of the castle's tower ----
+    // ---- The rooms at the top of the castle's tower and of Ganon's ----
 
-    /// <summary>The castle tower's highest room: its windows and what is round it show the plain sky. Round it is dark instead, as if
-    /// it were a wall's top, and the windows stay.</summary>
-    public const int Tower = 0x20;
+    /// <summary>The castle tower's highest room, and the one like it in Ganon's: their windows and what is round them show the plain sky.
+    /// Round them it is dark instead, as if it were a wall's top, and the windows stay.</summary>
+    public static bool IsTowerRoom(int room) => room is 0x20 or 0x0d;
 
     /// <summary>The color next to its walls.</summary>
     public const int Red = 19, Green = 17, Blue = 12;
@@ -169,17 +173,17 @@ public sealed class Tops
     }
 
     // A hack can have another room there.
-    private static bool IsTower(int room, Func<int, ushort> words)
+    private static bool IsTower(Func<int, ushort> words)
     {
         const int Number = 0x3ff;
-        return room == Tower && Enumerable.Range(0, Side * Side).All(i => !_towerCaps[i] || (words(i) & Number) is TowerCap or TowerSide)
+        return Enumerable.Range(0, Side * Side).All(i => !_towerCaps[i] || (words(i) & Number) is TowerCap or TowerSide)
             && Enumerable.Range(Side / 2 + 4, Side / 2 - 6).All(y => (words(y * Side) & Number) == SkyTile);
     }
 
-    private bool _isTower;
+    private readonly HashSet<int> _towers = new();
 
-    /// <summary>A room is the one at the top of the castle's tower, as the game has it.</summary>
-    public bool HasRound(int room) => room == Tower && _isTower;
+    /// <summary>A room is one at the top of a tower, as the game has it.</summary>
+    public bool HasRound(int room) => _towers.Contains(room);
 
     /// <summary>How dark the pillars between its windows are at a point.</summary>
     public static float OnTower(int x, int y) => OnPillar(_sky, _towerCaps, x, y);

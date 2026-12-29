@@ -127,7 +127,7 @@ public sealed class Sight
                 picture[i] = picture[i] & 0xff000000 | color & 0xffffff;
         if (tops)
             Darken(picture, floor, Caps, Tops.HasLine(room));
-        if (tops && room == Tops.Tower)
+        if (tops && Tops.IsTowerRoom(room))
         {
             for (int y = Side / 2; y < Side; y++)
                 for (int x = 0; x < Side / 2; x++)

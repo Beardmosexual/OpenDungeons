@@ -372,7 +372,7 @@ public sealed class Shade
                 _patches.Add(new Patch(x + p.X, y + p.Y, p.W, p.H, Tops.Shade(p.Alpha, p.Even, much)));
     }
 
-    // The dark round the castle tower's highest room, as bright as the screen is.
+    // The dark round a tower's highest room, as bright as the screen is.
     private void RoundTower(int x, int y)
     {
         const int Full = 15;

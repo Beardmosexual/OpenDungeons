@@ -56,7 +56,7 @@ public sealed class Outside
         var bodies = lit || sparks.Length > 0
             ? Bodies.Seen(0, 0, s => s.NotAnEnemy && s.PlacementIndex < 0 && s.Kind == ActorKind.Enemy, (x, y) => lit && Near(x, y, lamp.X, lamp.Y, Light.LampLength) || sparks.Any(s => Near(x, y, s.X, s.Y, s.Reach)))
             : Array.Empty<Body>();
-        _shade.DrawPlain(_tops, inside ? (_room, (_room & 15) * Side * Tile, (_room >> 4) * Side * Tile) : null, Rooms(_options.DarkTops && inside && m.cur_palace_index_x2 != 0xff && !dark && (m.dung_want_lights_out == 0)), dark ? Light.Dusk(torches) : 0,
+        _shade.DrawPlain(_tops, inside ? (_room, (_room & 15) * Side * Tile, (_room >> 4) * Side * Tile) : null, Rooms(_options.DarkTops && inside && !dark), dark ? Light.Dusk(torches) : 0,
                          At, _changes, bodies, lamp, sparks, inside ? null : Over);
     }
 

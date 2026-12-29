@@ -14,8 +14,12 @@ public sealed class Zone
     public int Id => Room * 8 + Section;
 }
 
-/// <summary>A side of a doorway: the door as one room lists it.</summary>
-public readonly record struct Face(int Room, int Side, int Position);
+/// <summary>A side of a doorway: the door as one room lists it, and its kind.</summary>
+public readonly record struct Face(int Room, int Side, int Position, int Type)
+{
+    /// <summary>The kinds from 0x40 on are doors on the lower level.</summary>
+    public bool Lower => Type >= 0x40;
+}
 
 /// <summary>A way between two zones.</summary>
 public sealed class Doorway
@@ -251,7 +255,7 @@ public sealed class FloorMap
                 if (!outer && IsShutter(door.Type, side ^ 1))
                     way.Shutters.Add(side is 0 or 2 ? a : b);   // an inner wall's has a face on each side
             }
-            way.Faces.Add(new Face(room, side, place));
+            way.Faces.Add(new Face(room, side, place, door.Type));
         }
     }
 
