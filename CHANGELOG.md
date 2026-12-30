@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.41
+
+The red shots of statues and Zoras have a small, pink-red glow close around them, in place of a wide light beside them. When a mod brings the camera nearer or farther away, darkness and light stay on what they belong to. Parallel Worlds: one more kind of door that Link couldn't walk through should open now.
+
 ## 2.0.40
 
 What other mods put in a dungeon's rooms (tiles, looks, puzzles) shows in the joined rooms too, from Triforge 1.11.0 on.

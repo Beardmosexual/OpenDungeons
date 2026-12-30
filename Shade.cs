@@ -32,10 +32,11 @@ public sealed class Shade
         Glow.Blade => Game.Memory.link_sword_type switch { 3 => (108, 48, 20), 4 => (100, 82, 30), _ => (44, 72, 108) },
         Glow.Star => (26, 44, 112),
         Glow.Red => (112, 16, 16),
+        Glow.Shot => (150, 34, 56),
         Glow.Gold => (96, 74, 18),
         _ => (66, 46, 18),
     };
-    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Beam, Glow.Bolt, Glow.Ether, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star, Glow.Red, Glow.Gold };
+    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Beam, Glow.Bolt, Glow.Ether, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star, Glow.Red, Glow.Gold, Glow.Shot };
     // How much of that there is left in the full dark, where they make things seen as well.
     private const float InDark = 0.45f;
     // A black tile, on a grid fixed on the floor: the game's motion smoothing takes two of one picture less than 33 pixels
@@ -810,6 +811,7 @@ public sealed class Shade
         var to = p.GameView;
         float sx = to.Width / (float)_view.Width, sy = to.Height / (float)_view.Height;
         int vx = _view.X - _ox, vy = _view.Y - _oy;
+        var zoom = Zoom.Shown;
         void Fill(int l, int t, int r, int b, Color c)
         {
             int px = to.X + (int)MathF.Round(l * sx), py = to.Y + (int)MathF.Round(t * sy);
@@ -825,6 +827,11 @@ public sealed class Shade
             // (No alpha: added to what is there.)
             var (red, green, blue) = ColorOf(a.Of);
             var c = a.Paint is { } paint ? paint : a.Of != 0 ? new Color((int)(a.Alpha * red), (int)(a.Alpha * green), (int)(a.Alpha * blue), 0) : new Color(0, 0, 0, (int)(a.Alpha * 255));
+            if (zoom is { } part)
+            {
+                FillNear(p, to, part, l, t, r, b, c);
+                continue;
+            }
             // Around the HUD's own pixels, row by row where it has some.
             for (int y = t, end; y < b; y = end)
             {
@@ -844,6 +851,51 @@ public sealed class Shade
                         Fill(x, y, stop, end, c);
                 }
             }
+        }
+    }
+
+    // The same with the camera nearer or farther away: the HUD keeps its size, what is under it doesn't.
+    private void FillNear(UiPainter p, Rectangle to, Vector4 part, int l, int t, int r, int b, Color c)
+    {
+        float scale = p.GameScale, hudX = (to.Width / scale - 256) / 2;
+        float Across(int x) => (x / (float)_view.Width - part.X) / part.Z * to.Width;
+        float Down(int y) => (y / (float)_view.Height - part.Y) / part.W * to.Height;
+        int left = Math.Max((int)MathF.Round(Across(l)), 0), right = Math.Min((int)MathF.Round(Across(r)), to.Width);
+        int top = Math.Max((int)MathF.Round(Down(t)), 0), bottom = Math.Min((int)MathF.Round(Down(b)), to.Height);
+        if (right <= left)
+            return;
+        // Where one of the HUD's pixels begins in the window.
+        int ToX(int x) => (int)MathF.Round((x + hudX) * scale);
+        int ToY(int y) => (int)MathF.Round(y * scale);
+        void Put(int x, int y, int x2, int y2)
+        {
+            if (x2 > x && y2 > y)
+                p.Fill(new Rectangle(to.X + x, to.Y + y, x2 - x, y2 - y), c);
+        }
+        int row = (int)(top / scale);
+        while (ToY(row + 1) <= top)
+            row++;
+        while (row > 0 && ToY(row) > top)
+            row--;
+        for (int y = top, end; y < bottom; y = end)
+        {
+            bool hud = _hud.HasRow(row);
+            for (row++; !hud && ToY(row) < bottom && !_hud.HasRow(row);)
+                row++;
+            end = Math.Min(ToY(row), bottom);
+            if (!hud)
+            {
+                Put(left, y, right, end);
+                continue;
+            }
+            int from = left, x = (int)MathF.Floor(left / scale - hudX) - 1;
+            for (; ToX(x) < right; x++)
+                if (_hud.Draws(x, row - 1))
+                {
+                    Put(from, y, Math.Min(ToX(x), right), end);
+                    from = Math.Max(from, ToX(x + 1));
+                }
+            Put(from, y, right, end);
         }
     }
 }

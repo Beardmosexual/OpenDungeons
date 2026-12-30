@@ -4,7 +4,7 @@ namespace OpenInteriors;
 
 /// <summary>What a light on something comes from. All but the first two are attacks, by their color.</summary>
 [Flags]
-public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Beam = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, Red = 1024, Gold = 2048, Ether = 4096, All = 8191 }
+public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Beam = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, Red = 1024, Gold = 2048, Ether = 4096, Shot = 8192, All = 16383 }
 
 /// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches, whether it is one of a beam's many: those are one light together.</summary>
 public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false);
@@ -22,6 +22,8 @@ public sealed class Sparks
 
     // A silver arrow's glow, and the light where it hits.
     private const int ArrowReach = 18, BeamReach = 32, BurstReach = Light.SparkLength / 2, SparkleReach = 14;
+    // What a statue or a zora spits: a small shot that shines, no lamp.
+    private const int ShotReach = 16, Shot = 0x55;
     // An explosion's, a boss's many or an enemy's bomb.
     private const int BombReach = 72, SmallReach = 56;
     private const float Burst = 2;
@@ -44,7 +46,7 @@ public sealed class Sparks
     /// <summary>The light a sprite gives, none for most. Those that do cast no shadow.</summary>
     public static Glow Of(Sprite s) => (int)s.GameType switch
     {
-        0x55 => s.Invincible ? Colored(s, Glow.Red) : 0,                 // a fireball, or the zora itself
+        0x55 => s.Invincible ? Colored(s, Glow.Shot) switch { Glow.Red => Glow.Shot, var of => of } : 0,                 // a fireball, or the zora itself
         0x70 or 0x7e or 0x7f or 0x80 or 0x87 => Glow.Fire,               // the Helmasaur King's, fire bars, fire snakes, a kodongo's
         0x5b or 0x5c => Glow.Red,                                        // what runs along the walls: red and blue by turns, too fast for a light
         0xce => s.VarA >= 0x80 ? Glow.Fire : 0,                          // Blind's laser, or Blind
@@ -185,7 +187,10 @@ public sealed class Sparks
             else if (Of(s) is not 0 and var glow)
             {
                 _effect = EffectOf(type, glow);
-                Set(s.Slot, s.X + 8, s.Y + 8 - s.Z, glow, s.Floor, thing);
+                if (type == Shot)
+                    Set(s.Slot, s.X + 4, s.Y + 4 - s.Z, glow, s.Floor, thing, ShotReach);
+                else
+                    Set(s.Slot, s.X + 8, s.Y + 8 - s.Z, glow, s.Floor, thing);
             }
         }
         for (int i = 0; i < Weapons; i++)

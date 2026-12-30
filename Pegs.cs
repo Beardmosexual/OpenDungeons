@@ -17,6 +17,9 @@ public sealed class Pegs
     private static readonly FieldInfo Kept = AppDomain.CurrentDomain.GetAssemblies()
         .Select(a => a.GetType("Triforge.ZeldaGame.DungBigRoom")).FirstOrDefault(t => t != null)?.GetField("s_ram", Any);
 
+    /// <summary>The memory of each room of the floor, row by row; that of the room Link is in is not up to date.</summary>
+    internal static byte[][] Rooms => Kept?.GetValue(null) as byte[][];
+
     private int _room = -1;
 
     /// <summary>The floor is left, another moment of the game was loaded, or a switch turns them.</summary>
@@ -33,7 +36,7 @@ public sealed class Pegs
         for (int i = 0; i < Count; i++)
             if (IsPeg(m.dung_bg2_attr_table[i]) && Painter.Behavior(i < Painter.Level ? m.Get_dung_bg2(i) : m.Get_dung_bg1(i - Painter.Level)) is var kind && IsPeg(kind))
                 m.dung_bg2_attr_table[i] = (byte)(kind ^ turned);
-        if (Kept?.GetValue(null) is not byte[][] rooms)
+        if (Rooms is not { } rooms)
             return;
         foreach (var memory in rooms)
             for (int i = 0; memory != null && i < Count; i++)

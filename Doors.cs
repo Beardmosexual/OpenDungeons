@@ -194,7 +194,6 @@ public sealed class Doors
     // in the game: from there it lets him through on the door's own level only, and only while the door is open.
     private void MendLevels(FloorMap map, int room, bool open, bool inDoorway, int x, int y)
     {
-        const byte Wall = 1, Way = 0x80;
         if (!Hack.On)
             return;   // the original game's few are all walked on the lower level
         if (!_lanes.TryGetValue((map, room), out var opened))
@@ -214,20 +213,46 @@ public sealed class Doors
             // the other level is none for him.)
             bool near = inDoorway || Math.Abs(way.X - x) < Reach && Math.Abs(way.Y - y) < Reach;
             bool opens = open || near && way.Faces.Exists(f => f.Lower) && way.Faces.Exists(f => !f.Lower);
-            foreach (int cell in Lane(face))
-                for (int level = 0; level < 2; level++)
-                {
-                    int at = cell + level * Painter.Level;
-                    byte through = (byte)(Way + (face.Side < 2 ? 0 : 1) + level * 4);
-                    if (opens && tiles[at] is >= 1 and <= 3)
-                    {
-                        tiles[at] = through;
-                        opened.Add(at);
-                    }
-                    else if (!opens && !near && opened.Remove(at) && tiles[at] == through)
-                        tiles[at] = Wall;
-                }
+            OpenLane(face, opened, opens, !opens && !near, i => tiles[i], (i, kind) => tiles[i] = kind);
+            MendBeyond(map, room, way, Math.Abs(way.X - x) < Reach && Math.Abs(way.Y - y) < Reach);
         }
+    }
+
+    // The next room's part of the way is met before he is in that room: his feet reach over the line while the rest of him is not
+    // across, and stop there if its wall goes up to the line.
+    private void MendBeyond(FloorMap map, int room, Doorway way, bool opens)
+    {
+        const int Kinds = 0x12000;   // in a room's memory: how each of its tiles behaves
+        var beyond = way.Faces.FindAll(f => f.Room != room);
+        if (beyond.Count == 0)
+            beyond = way.Marked.FindAll(f => f.Room != room);
+        if (beyond.Count == 0 || beyond.Exists(f => FloorMap.IsLock(f.Type) && !FloorMap.IsMark(f.Type)))
+            return;
+        int next = beyond[0].Room, part = map.RoomY(next) / 512 * map.Width + map.RoomX(next) / 512;
+        if (Pegs.Rooms is not { } rooms || part < 0 || part >= rooms.Length || rooms[part] is not { } memory)
+            return;
+        if (!_lanes.TryGetValue((map, next), out var opened))
+            _lanes[(map, next)] = opened = new HashSet<int>();
+        OpenLane(beyond[0], opened, opens, !opens, i => memory[Kinds + i], (i, kind) => memory[Kinds + i] = kind);
+    }
+
+    // Opens the walls in a door's lane, on both levels, or puts back those it opened.
+    private static void OpenLane(Face face, HashSet<int> opened, bool opens, bool shuts, Func<int, byte> get, Action<int, byte> set)
+    {
+        const byte Wall = 1, Way = 0x80;
+        foreach (int cell in Lane(face))
+            for (int level = 0; level < 2; level++)
+            {
+                int at = cell + level * Painter.Level;
+                byte through = (byte)(Way + (face.Side < 2 ? 0 : 1) + level * 4);
+                if (opens && get(at) is >= 1 and <= 3)
+                {
+                    set(at, through);
+                    opened.Add(at);
+                }
+                else if (shuts && opened.Remove(at) && get(at) == through)
+                    set(at, Wall);
+            }
     }
 
     // The walls MendLevels has open, by their tiles, for each room.
@@ -257,12 +282,22 @@ public sealed class Doors
         if (way == null || !_told.Add((map, way)))
             return;
         string Faces(List<Face> faces) => string.Join(" ", faces.Select(f => $"{f.Room:x}:{f.Side}/{f.Position}/{f.Type:x}"));
+        string Beyond(int level)
+        {
+            var others = way.Faces.Concat(way.Marked).Where(f => f.Room != room).ToList();
+            if (others.Count == 0)
+                return "?";
+            var next = others[0];
+            int part = map.RoomY(next.Room) / 512 * map.Width + map.RoomX(next.Room) / 512;
+            return part >= 0 && Pegs.Rooms is { } rooms && part < rooms.Length && rooms[part] is { } memory
+                ? string.Join(" ", Lane(next).Select(c => memory[0x12000 + c + level * Painter.Level].ToString("x"))) : "?";
+        }
         string Tiles(int level) => string.Join(" ", way.Faces.Concat(way.Marked).Where(f => f.Room == room).Take(1).SelectMany(Lane)
             .Select(c => m.dung_bg2_attr_table[c + level * Painter.Level].ToString("x")));
         var rules = map.Rules[room];
         _log($"no way through at {way.X},{way.Y}: Link {x},{y} level {m.link_is_on_lower_level}, room {room:x} section {zone?.Section} of {zone?.Room:x}, "
             + $"doors {Faces(way.Faces)}, marked {Faces(way.Marked)}, tags {rules.Tag1:x} {rules.Tag2:x}, shutters {m.dung_flag_trapdoors_down}, "
-            + $"upper {Tiles(0)}, lower {Tiles(1)}");
+            + $"upper {Tiles(0)}, lower {Tiles(1)}, beyond {Beyond(0)}, below {Beyond(1)}");
     }
 
     private (int X, int Y) _stood;
