@@ -883,6 +883,13 @@ public sealed class Shade
             if (w > 0 && h > 0)
                 p.Fill(new Rectangle(px, py, w, h), c);
         }
+        // The parts of one of the HUD's pixels that show what is behind it.
+        void FillBehind(int x, int y, Color c, bool light)
+        {
+            for (int parts = _hud.Behind(x - HudX, y, light), i = 0; parts >> i != 0; i++)
+                if ((parts >> i & 1) != 0 && Part(to.X + x * sx, to.Y + y * sy, sx, sy, i, light) is { Width: > 0, Height: > 0 } q)
+                    p.Fill(q, c);
+        }
         foreach (var a in _patches)
         {
             int l = Math.Max(a.X - vx, 0), r = Math.Min(a.X + a.W - vx, _view.Width), t = Math.Max(a.Y - vy, 0), b = Math.Min(a.Y + a.H - vy, _view.Height);
@@ -913,12 +920,28 @@ public sealed class Shade
                         stop++;
                     if (stop > x)
                         Fill(x, y, stop, end, c);
+                    if (stop < r)
+                        FillBehind(stop, y, c, a.Of != 0);
                 }
             }
         }
     }
 
+    // One of the 3 x 3 parts of a pixel that begins there in the window and is this large. (A window's pixel with its middle just
+    // on the line between two parts can be either's: the graphics card decides. So the dark takes it along, and light,
+    // which would show twice on it, does not.)
+    private static Rectangle Part(float x, float y, float wide, float high, int part, bool light)
+    {
+        const float Parts = HudFilter.Parts;
+        int px = part % HudFilter.Parts, py = part / HudFilter.Parts;
+        float close = light ? -0.02f : 0.02f;
+        int l = (int)MathF.Ceiling(x + wide * px / Parts - 0.5f - close), t = (int)MathF.Ceiling(y + high * py / Parts - 0.5f - close);
+        int r = (int)MathF.Floor(x + wide * (px + 1) / Parts + 0.5f + close), b = (int)MathF.Floor(y + high * (py + 1) / Parts + 0.5f + close);
+        return new Rectangle(l, t, r - l, b - t);
+    }
+
     // The same with the camera nearer or farther away: the HUD keeps its size, what is under it doesn't.
+    // (It is drawn apart then, over the filtered picture: its pixels stay square.)
     private void FillNear(UiPainter p, Rectangle to, Vector4 part, int l, int t, int r, int b, Color c)
     {
         float scale = p.GameScale, hudX = (to.Width / scale - 256) / 2;

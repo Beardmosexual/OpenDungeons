@@ -13,6 +13,10 @@ public sealed class HudShape
     private static readonly int[] Sheets = { 0x6a, 0x6b, 0x69 };
     private readonly byte[][] _pixels = new byte[3][];
     private readonly bool[] _drawn = new bool[Width * Height], _rows = new bool[Height];
+    // The colors of what is drawn, and the parts of its pixels that the picture's filter rounds off (HudFilter).
+    private readonly int[] _colors = new int[Width * Height];
+    private int[] _addedColors, _behind;
+    private bool _rounds, _exact;
 
     // Under this name another mod can share the pixels of what it adds to the HUD (Beardmo's day and night: its clock).
     private const string Shared = "Beardmo.HudPixels";
@@ -26,6 +30,26 @@ public sealed class HudShape
     public bool Draws(int x, int y) => y >= 0 && y < Height
         && (x >= 0 && x < Width && _drawn[y * Width + x] || _added != null && x >= _left && x < _left + _wide && _added[y * _wide + x - _left]);
 
+    /// <summary>The parts of such a pixel that show what is behind it, as <see cref="HudFilter.Behind"/> has them, to go over with light or with the dark.</summary>
+    public int Behind(int x, int y, bool light) => _rounds && (_exact || !light) && y >= 0 && y < Height && x >= _left && x < _left + _wide ? _behind[y * _wide + x - _left] : 0;
+
+    private int ColorAt(int x, int y) => y < 0 || y >= Height ? HudFilter.None
+        : _added != null && x >= _left && x < _left + _wide && _added[y * _wide + x - _left] ? _addedColors[y * _wide + x - _left]
+        : x >= 0 && x < Width && _drawn[y * Width + x] ? _colors[y * Width + x] : HudFilter.None;
+
+    private void Round()
+    {
+        if (!(_rounds = HudFilter.Rounds))
+            return;
+        _exact = HudFilter.IsExact;
+        Func<int, int, int> color = ColorAt;
+        if (_behind?.Length != _wide * Height)
+            _behind = new int[_wide * Height];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; _rows[y] && x < _wide; x++)
+                _behind[y * _wide + x] = Draws(_left + x, y) ? HudFilter.Behind(color, _left + x, y) : 0;
+    }
+
     /// <summary>
     /// The HUD as it is now, <paramref name="down"/> pixels under its place, with the item menu over it or a text,
     /// in a view that starts at <paramref name="left"/> of it and is this wide.
@@ -34,23 +58,33 @@ public sealed class HudShape
     {
         _gone = _moves.Left();
         ReadGame(down);
+        ReadAdded(down, left, wide);
+        Round();
+    }
+
+    private void ReadAdded(int down, int left, int wide)
+    {
         // (The mods load in any order, so it is looked up each time.)
         var draws = AppDomain.CurrentDomain.GetData(Shared) as Func<int, int, bool>;
         var pictures = _pictures.Now();
+        bool same = _wide == wide;
+        (_left, _wide) = (left, wide);
         if (draws == null && pictures.Count == 0)
         {
             _added = null;
             return;
         }
-        if (_added == null || _wide != wide)
-            _added = new bool[wide * Height];
-        (_left, _wide) = (left, wide);
+        if (_added == null || !same)
+            (_added, _addedColors) = (new bool[wide * Height], new int[wide * Height]);
         Array.Clear(_added);
         if (draws != null)
             for (int y = 0; y < Height; y++)
                 for (int x = 0; x < wide; x++)
                     if (draws(left + x, y) && !IsGone(left + x, y - down))
+                    {
                         _added[y * wide + x] = _rows[y] = true;
+                        _addedColors[y * wide + x] = Unknown;
+                    }
         foreach (var picture in pictures)
             ReadPicture(picture, down);
     }
@@ -70,8 +104,12 @@ public sealed class HudShape
         int top = p.Y + down;
         for (int y = Math.Max(0, -top); y < p.Height && top + y < Height; y++)
             for (int x = Math.Max(0, _left - p.X); x < p.Width && p.X + x < _left + _wide; x++)
-                if ((p.Pixels[(p.FromY + (p.FlipY ? p.Height - 1 - y : y)) * p.Across + p.FromX + (p.FlipX ? p.Width - 1 - x : x)] & Opaque) != 0)
-                    _added[(top + y) * _wide + p.X + x - _left] = _rows[top + y] = true;
+                if (p.Pixels[(p.FromY + (p.FlipY ? p.Height - 1 - y : y)) * p.Across + p.FromX + (p.FlipX ? p.Width - 1 - x : x)] is var c && (c & Opaque) != 0)
+                {
+                    int at = (top + y) * _wide + p.X + x - _left;
+                    _added[at] = _rows[top + y] = true;
+                    _addedColors[at] = c & ~Opaque;
+                }
     }
 
     private void ReadGame(int down)
@@ -97,8 +135,12 @@ public sealed class HudShape
             return;
         for (int y = Math.Max(0, -top); y < 8 && top + y < Height; y++)
             for (int x = 0; x < 8 && left + x < Width; x++)
-                if (Has(tile, x, y))
-                    _drawn[(top + y) * Width + left + x] = _rows[top + y] = true;
+                if (Pixel(tile, x, y) is var c and not 0)
+                {
+                    int at = (top + y) * Width + left + x;
+                    _drawn[at] = _rows[top + y] = true;
+                    _colors[at] = c < 0 ? Unknown : Game.Memory.Get_main_palette_buffer((tile >> 10 & 7) * 4 + c);
+                }
     }
 
     // The item menu's map is the 32 rows over the HUD's.
@@ -141,7 +183,10 @@ public sealed class HudShape
             {
                 int at = Letters + (y / 8 * wide + x / 8) * 16 + y % 8 * 2, bit = 7 - x % 8;
                 if (((m.Byte(at) | m.Byte(at + 1)) >> bit & 1) != 0 && from + x < Width && top + 8 + y is >= 0 and < Height and var py)
+                {
                     _drawn[py * Width + from + x] = _rows[py] = true;
+                    _colors[py * Width + from + x] = Unknown;
+                }
             }
     }
 
@@ -159,15 +204,18 @@ public sealed class HudShape
             || at < video.Length && (video[at] & Shape) == (tile & Shape);
     }
 
-    // Whether a tile draws at one of its 8 x 8 pixels.
-    private bool Has(int tile, int x, int y)
+    // What is drawn, in a color that is not known.
+    private const int Unknown = 0x10000;
+
+    // The color a tile has at one of its 8 x 8 pixels: 1 to 3 of its four, 0 for none, less where it is not known.
+    private int Pixel(int tile, int x, int y)
     {
         int id = tile & 0x3ff, sheet = id >> 7;
         if (sheet >= Sheets.Length)
-            return true;
+            return -1;
         var px = _pixels[sheet] ??= Game.Graphics.SpriteSheets[(SpriteSheetId)Sheets[sheet]].Indexes;
         if ((tile & 0x4000) != 0) x = 7 - x;
         if ((tile & 0x8000) != 0) y = 7 - y;
-        return px[((id >> 4 & 7) * 8 + y) * 128 + (id & 15) * 8 + x] != 0;
+        return px[((id >> 4 & 7) * 8 + y) * 128 + (id & 15) * 8 + x];
     }
 }
