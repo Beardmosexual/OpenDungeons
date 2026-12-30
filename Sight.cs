@@ -87,7 +87,7 @@ public sealed class Sight
     private static Dictionary<int, uint[]> MadeOfPattern(int room, RoomDefinition d) =>
         s_made.TryGetValue(room, out var known) ? known : s_made[room] = MapArt.Made(d, PatternOf(room));
 
-    // Its lower level is drawn over the upper one: where that is a floor under it, it is put under it here, and a pattern is left out.
+    // The game's own picture has its lower level over the upper one: it is put under it here, and a pattern that is a pit is left out.
     private uint[] Draw(int room, RoomDefinition d, byte[] data, bool[] floor, bool tops, Dictionary<int, uint> other)
     {
         uint[] With(Func<int, ushort> pattern, int width = Tiles, int height = Tiles)
@@ -126,6 +126,12 @@ public sealed class Sight
         }
         else
             picture = With(null);
+
+        if (d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off && d.Effect != RoomEffect.MovingFloor)
+        {
+            Game.Data.Assets.Replace(TileData, data);
+            MapArt.PutUpperOver(picture, d, PatternOf(room));
+        }
 
         // Blocks and torches are not among its objects. Theirs are drawn as its pattern is, two by two: a block at the left, a torch by it.
         if (d.Blocks.Count + d.Torches.Count > 0)

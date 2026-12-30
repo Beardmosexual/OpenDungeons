@@ -187,6 +187,44 @@ public sealed class MapArt
         return made;
     }
 
+    /// <summary>Puts a room's upper level over its lower one, as Link sees them: bridges and pipes over the walls down there. Where the upper
+    /// one is see-through, a lower floor made of <paramref name="pattern"/> shows (lava, for one), unless it is a pit. A way under the
+    /// blank between rooms stays in sight.</summary>
+    internal static void PutUpperOver(uint[] picture, RoomDefinition d, HashSet<ushort> pattern)
+    {
+        const int Tile = 8, Tiles = 64, Number = 0x3ff, Front = 0x2000, Blank = 0x15, Pit = 8;
+        const uint Nothing = 0;
+        try
+        {
+            var levels = Drawn(d, out var draw);
+            var kinds = d.Floor2 == Pit ? null : pattern.Select(t => t & Number).ToHashSet();
+            uint[] upper = new uint[Tile * Tile], lower = new uint[Tile * Tile];
+            for (int i = 0; i < Tiles * Tiles; i++)
+            {
+                ushort over = levels[0][i], under = levels[1][i];
+                bool floor = kinds?.Contains(under & Number) == true;
+                if ((over & Number) == Blank && !floor)
+                    continue;
+                Array.Fill(upper, Nothing);
+                Array.Fill(lower, Nothing);
+                draw(over, upper);
+                draw(under, lower);
+                bool front = (under & Front) != 0 && (over & Front) == 0;
+                int first = i / Tiles * Tile * MapShape.Side + i % Tiles * Tile;
+                for (int k = 0; k < upper.Length; k++)
+                {
+                    uint color = upper[k] != Nothing && !(front && lower[k] != Nothing) ? upper[k] : floor ? lower[k] : Nothing;
+                    if (color != Nothing)
+                        picture[first + k / Tile * MapShape.Side + k % Tile] = Rounded(color);
+                }
+            }
+        }
+        catch (Exception e) when (e is NullReferenceException or TargetInvocationException or InvalidOperationException or InvalidCastException or ArgumentException)
+        {
+            // (Another version of the game: it stays as the game draws it.)
+        }
+    }
+
     // (The modding API draws a room only as it is.) Its two levels' tiles, and what draws one.
     private static ushort[][] Drawn(RoomDefinition d, out Action<ushort, uint[]> draw)
     {
