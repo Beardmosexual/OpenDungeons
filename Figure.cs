@@ -18,10 +18,11 @@ public sealed class Figure
     /// <summary>The lights on it now: the way to each (none: it is right on it, which lights all of it), how strong it is at each column, what it is.</summary>
     public readonly List<(float X, float Y, float[] Strength, Glow Of)> Lights = new();
 
-    private const int Reach = 20, PieceTable = 0x800, SizeTable = 0xa20, Pieces = 128;
+    private const int Reach = 20, OnLink = 32, PieceTable = 0x800, SizeTable = 0xa20, Pieces = 128;
 
-    /// <summary>A sprite's, null when nothing of it is drawn. <paramref name="others"/>: the middles of all those in sight, its own too.</summary>
-    public static Figure Of(Sprite s, List<(int X, int Y)> others)
+    /// <summary>A sprite's, null when nothing of it is drawn. <paramref name="others"/>: the middles of all those in sight, as high as
+    /// they are drawn, its own too. <paramref name="link"/>: Link's own outline, asked for only when a piece is on him.</summary>
+    public static Figure Of(Sprite s, List<(int X, int Y)> others, Lazy<Figure> link)
     {
         var m = Game.Memory;
         // Past the middle of a wide picture the game's 9 bits of a place go round: the sprite is looked for there.
@@ -46,9 +47,12 @@ public sealed class Figure
             (left, top) = (Math.Min(left, dx), Math.Min(top, dy));
             int size = (m.Byte(SizeTable + e) & 2) != 0 ? 16 : 8, mx = x + dx + size / 2, my = s.Y - s.Z + dy + size / 2;
             int Far((int X, int Y) p) => Math.Abs(p.X - mx) + Math.Abs(p.Y - my);
-            int mine = Far((x + 8, s.Y + 8));
-            bool his = (flags >> 1 & 7) == 7;   // Link's own colors
-            (his || others.Exists(o => Far(o) < mine) ? not : own).Add((dx, dy, size));
+            int mine = Far((x + 8, s.Y - s.Z + 8));
+            // Link's: in his own colors, or (his shield, his sword, a look of another make) all of it in his outline.
+            int lx = x + dx - (Game.Link.X + 8), ly = s.Y - s.Z + dy - (Game.Link.Y + 12);
+            bool his = (flags >> 1 & 7) == 7 || others.Exists(o => Far(o) < mine)
+                || Math.Abs(lx + size / 2) < OnLink && Math.Abs(ly + size / 2) < OnLink && link.Value is { } him && him.Holds(tile, size, flags, lx - him.Left, ly - him.Top);
+            (his ? not : own).Add((dx, dy, size));
         }
         if (own.Count == 0)
             return null;
@@ -98,6 +102,24 @@ public sealed class Figure
 
     /// <summary>Whether a pixel (from its top left) is of it.</summary>
     public bool Has(int px, int py) => px >= 0 && py >= 0 && px < Width && py < Height && _depth[py * Width + px] != 0;
+
+    // Whether each pixel drawn of a piece is of it, the piece's top left from its own.
+    private bool Holds(int tile, int size, int flags, int left, int top)
+    {
+        if (left < 0 || top < 0 || left + size > Width || top + size > Height)
+            return false;
+        var pixels = Game.Graphics.SpriteChars(tile, size, flags >> 1 & 7, (flags & 0x40) != 0).GetPixels();
+        bool any = false;
+        for (int i = 0; i < pixels.Length; i++)
+            if (pixels[i] >> 24 != 0)
+            {
+                int row = i / size;
+                if (!Has(left + i % size, top + ((flags & 0x80) != 0 ? size - 1 - row : row)))
+                    return false;
+                any = true;
+            }
+        return any;
+    }
 
     /// <summary>The light on one of its pixels from some of them, by the side it is on.</summary>
     public float At(int px, int py, Glow of)

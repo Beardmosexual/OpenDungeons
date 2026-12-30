@@ -36,7 +36,6 @@ public sealed class Sight
     /// walls are dark, null for what the player chose; <paramref name="other"/>: pixels that are not as the game draws them.</summary>
     public uint[] Of(int room, int kept, bool turned, bool[] floor, bool? tops = null, Dictionary<int, uint> other = null)
     {
-        var m = Game.Memory;
         var d = Game.World.Rooms[(RoomId)room].Original;
         MadeOfPattern(room, d);   // (while the pattern is the game's own)
         var assets = Game.Data.Assets;
@@ -46,6 +45,20 @@ public sealed class Sight
             for (int i = 0; i + 1 < data.Length; i += 2)
                 if ((BitConverter.ToUInt16(data, i) & 0x3ff) is >= FirstPeg and <= LastPeg)
                     data[i] ^= UpDown;
+        try
+        {
+            return AsKept(room, d, kept, () => Draw(room, d, data, floor, tops ?? _options.DarkTops, other));
+        }
+        finally
+        {
+            assets.Replace(TileData, before);
+        }
+    }
+
+    /// <summary>What a drawing of a room gives with the room as it is kept (see <see cref="Kept"/>), not as the one Link is in.</summary>
+    internal static uint[] AsKept(int room, RoomDefinition d, int kept, Func<uint[]> draw)
+    {
+        var m = Game.Memory;
         var was = (m.dungeon_room_index, m.dung_savegame_state_bits, m.dung_door_opened, m.dung_door_opened_incl_adjacent, m.dung_cur_door_idx,
             m.dung_num_chests_x2, m.dung_num_bigkey_locks_x2, m.dung_misc_objs_index, m.dung_num_star_shaped_switches, m.dung_exit_door_count);
         var tags = (m.Get_dung_hdr_tag(0), m.Get_dung_hdr_tag(1));
@@ -58,11 +71,10 @@ public sealed class Sight
             m.dung_cur_door_idx = m.dung_num_chests_x2 = m.dung_num_bigkey_locks_x2 = m.dung_misc_objs_index = m.dung_num_star_shaped_switches = m.dung_exit_door_count = 0;
             m.Set_dung_hdr_tag(0, (byte)d.Tag1);
             m.Set_dung_hdr_tag(1, (byte)d.Tag2);
-            return Draw(room, d, data, floor, tops ?? _options.DarkTops, other);
+            return draw();
         }
         finally
         {
-            assets.Replace(TileData, before);
             (m.dungeon_room_index, m.dung_savegame_state_bits, m.dung_door_opened, m.dung_door_opened_incl_adjacent, m.dung_cur_door_idx,
                 m.dung_num_chests_x2, m.dung_num_bigkey_locks_x2, m.dung_misc_objs_index, m.dung_num_star_shaped_switches, m.dung_exit_door_count) = was;
             m.Set_dung_hdr_tag(0, tags.Item1);

@@ -95,8 +95,8 @@ public sealed class MapArt
 
     private readonly Sight _sight;
     private readonly Dictionary<(int, int), Task<MapShape>> _shapes = new();
-    // What of a room is not to be seen as the game draws it. Null for nothing.
-    private readonly Dictionary<int, Dictionary<int, uint>> _other = new();
+    // What of a room is not to be seen as the game draws it, by what is kept of the room. Null for nothing.
+    private readonly Dictionary<(int, int), Dictionary<int, uint>> _other = new();
 
     public MapArt(Options options) => _sight = new Sight(options);
 
@@ -105,7 +105,7 @@ public sealed class MapArt
     {
         if (_shapes.TryGetValue((room.Room, room.Quarters), out var known))
             return known;
-        var picture = _sight.Of(room.Room, Everything, false, null, false, Other(room.Room));
+        var picture = _sight.Of(room.Room, Everything, false, null, false, Other(room.Room, Everything));
         return _shapes[(room.Room, room.Quarters)] = Task.Run(() => new MapShape(picture, room.Quarters));
     }
 
@@ -114,16 +114,16 @@ public sealed class MapArt
     /// <summary>A room's picture as it is now, with its crystal switches.</summary>
     public uint[] Now(int room, int kept)
     {
-        var picture = _sight.Of(room, kept & Everything, Game.Memory.orange_blue_barrier_state != 0, null, null, Other(room));
+        var picture = _sight.Of(room, kept & Everything, Game.Memory.orange_blue_barrier_state != 0, null, null, Other(room, kept & Everything));
         Dwellers.AddSwitches(room, picture);
         return picture;
     }
 
     // In a dark room the light of the lantern is an object like the others, on a layer of its own: it is left out. A floor that moves
     // is drawn over the walls, and is put under them.
-    private Dictionary<int, uint> Other(int room)
+    private Dictionary<int, uint> Other(int room, int kept)
     {
-        if (_other.TryGetValue(room, out var known))
+        if (_other.TryGetValue((room, kept), out var known))
             return known;
         var d = Game.World.Rooms[(RoomId)room].Original;
         bool dark = d.LightsOut && d.Objects[1].Count is > 0 and <= MostObjects, moves = d.Effect == RoomEffect.MovingFloor;
@@ -131,17 +131,17 @@ public sealed class MapArt
         if (dark || moves)
             try
             {
-                var with = Plain(d, false);
+                var with = Sight.AsKept(room, d, kept, () => Plain(d, false));
                 if (dark)
                     d.Objects[1].Clear();
-                var without = Plain(d, moves);
+                var without = Sight.AsKept(room, d, kept, () => Plain(d, moves));
                 other = Enumerable.Range(0, with.Length).Where(i => with[i] != without[i]).ToDictionary(i => i, i => Rounded(without[i]));
             }
             catch (Exception e) when (e is NullReferenceException or TargetInvocationException or InvalidOperationException or InvalidCastException or ArgumentException)
             {
                 // (Another version of the game: it stays as the game draws it.)
             }
-        return _other[room] = other;
+        return _other[(room, kept)] = other;
     }
 
     // The console's colors have 5 bits a part, and the two drawings make 8 of them in two ways: here as the rooms' pictures do.

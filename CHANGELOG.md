@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.49
+
+With "Solid objects block light" and "Living things block light" on, crystal switches and Stalfos no longer turn black when Link stands close to them. The swarms of small black bugs that come out of holes in the walls, as in Misery Mire, no longer make one big black patch. Rupees you have picked up no longer stay on the HD dungeon map in dark rooms.
+
 ## 2.0.48
 
 The first two letters of "Bug-Catching Net" in the item menu are no longer dark.
