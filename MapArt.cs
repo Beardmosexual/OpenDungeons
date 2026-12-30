@@ -155,23 +155,55 @@ public sealed class MapArt
         return 0xff000000 | Part(0) | Part(8) | Part(16);
     }
 
-    // (The modding API draws a room only as it is.)
-    private static uint[] Plain(RoomDefinition d, bool under)
+    /// <summary>The tiles of a room where its floor is made of <paramref name="pattern"/>, with their pictures.</summary>
+    internal static Dictionary<int, uint[]> Made(RoomDefinition d, HashSet<ushort> pattern)
     {
-        const int Tiles = 64, Tile = 8;
+        const int Tile = 8, Tiles = 64, Number = 0x3ff;
+        var made = new Dictionary<int, uint[]>();
+        try
+        {
+            var upper = Drawn(d, out var draw)[0];
+            var kinds = pattern.Select(t => t & Number).ToHashSet();
+            for (int i = 0; i < Tiles * Tiles; i++)
+                if (kinds.Contains(upper[i] & Number))
+                {
+                    var tile = new uint[Tile * Tile];
+                    Array.Fill(tile, 0xff000000u);
+                    draw(upper[i], tile);
+                    made[i] = Array.ConvertAll(tile, Rounded);
+                }
+        }
+        catch (Exception e) when (e is NullReferenceException or TargetInvocationException or InvalidOperationException or InvalidCastException or ArgumentException)
+        {
+            // (Another version of the game: it stays black.)
+        }
+        return made;
+    }
+
+    // (The modding API draws a room only as it is.) Its two levels' tiles, and what draws one.
+    private static ushort[][] Drawn(RoomDefinition d, out Action<ushort, uint[]> draw)
+    {
         var methods = Game.Graphics.GetType().GetMethods(Any);
         object Call(MethodInfo m, params object[] with) => m.Invoke(m.IsStatic ? null : Game.Graphics, with);
         MethodInfo Of(string name) => methods.First(m => m.Name == name && m.GetParameters() is { Length: 1 } p && p[0].ParameterType == typeof(RoomDefinition));
         var drawn = (System.Runtime.CompilerServices.ITuple)Call(Of("Draw"), d);
         var look = (System.Runtime.CompilerServices.ITuple)Call(Of("Look"), d);
         var letter = methods.First(m => m.Name == "Char" && m.GetParameters().Length == 4);
+        draw = (word, tile) => Call(letter, look[0], look[1], word, tile);
+        return new[] { (ushort[])drawn[0], (ushort[])drawn[1] };
+    }
+
+    private static uint[] Plain(RoomDefinition d, bool under)
+    {
+        const int Tiles = 64, Tile = 8;
+        var levels = Drawn(d, out var draw);
         var picture = new uint[MapShape.Side * MapShape.Side];
         var tile = new uint[Tile * Tile];
         for (int i = 0; i < Tiles * Tiles; i++)
         {
             Array.Fill(tile, 0xff000000u);
-            Call(letter, look[0], look[1], ((ushort[])drawn[under ? 1 : 0])[i], tile);
-            Call(letter, look[0], look[1], ((ushort[])drawn[under ? 0 : 1])[i], tile);
+            draw(levels[under ? 1 : 0][i], tile);
+            draw(levels[under ? 0 : 1][i], tile);
             for (int y = 0; y < Tile; y++)
                 Array.Copy(tile, y * Tile, picture, (i / Tiles * Tile + y) * MapShape.Side + i % Tiles * Tile, Tile);
         }

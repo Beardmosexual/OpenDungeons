@@ -38,6 +38,7 @@ public sealed class Sight
     {
         var m = Game.Memory;
         var d = Game.World.Rooms[(RoomId)room].Original;
+        MadeOfPattern(room, d);   // (while the pattern is the game's own)
         var assets = Game.Data.Assets;
         var before = assets.Get(TileData);
         var data = (byte[])before.Clone();
@@ -69,6 +70,11 @@ public sealed class Sight
         }
     }
 
+    private static readonly Dictionary<int, Dictionary<int, uint[]>> s_made = new();
+
+    private static Dictionary<int, uint[]> MadeOfPattern(int room, RoomDefinition d) =>
+        s_made.TryGetValue(room, out var known) ? known : s_made[room] = MapArt.Made(d, PatternOf(room));
+
     // Its lower level is drawn over the upper one: where that is a floor under it, it is put under it here, and a pattern is left out.
     private uint[] Draw(int room, RoomDefinition d, byte[] data, bool[] floor, bool tops, Dictionary<int, uint> other)
     {
@@ -99,6 +105,12 @@ public sealed class Sight
                         for (int y = 0; y < Tile; y++)
                             Array.Copy(whole, First(i) + y * Side, picture, First(i) + y * Side, Tile);
             }
+            else
+                // (Some have a floor made of the same tiles as the pattern, which is black now.)
+                foreach (var (i, tile) in MadeOfPattern(room, d))
+                    if (Same(picture, i, null, 0))
+                        for (int y = 0; y < Tile; y++)
+                            Array.Copy(tile, y * Tile, picture, First(i) + y * Side, Tile);
         }
         else
             picture = With(null);

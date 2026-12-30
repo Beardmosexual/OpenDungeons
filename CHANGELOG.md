@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.44
+
+Eleven rooms whose floor was black on the HD dungeon map show it now, most of them in the Desert Palace, one in Misery Mire.
+
 ## 2.0.43
 
 Statues' and Zoras' fireballs glow along their whole trail: every ball has its own light, smaller for smaller balls. Within one fireball the lights run into each other, and where two fireballs meet they add up. The light sits right on the front ball now. Parallel Worlds: rooms next to each other join at open passages without a door too, so Link walks through without the screen sliding. He no longer gets stuck in the room with Agahnim's altar, and a few doors no longer want a key or a bomb that the hack itself doesn't ask for.
