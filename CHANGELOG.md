@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.48
+
+The first two letters of "Bug-Catching Net" in the item menu are no longer dark.
+
 ## 2.0.47
 
 A benchmark of the mod's own. It plays through eight of the rooms where the mod has the most to do, and the HD map of Ganon's Tower, and shows how fast your device runs each. You find it in Options, SYSTEM, Benchmark. It can also tell you what each of the mod's light settings costs. It needs Triforge 1.11.0 or newer; the rest of the mod works as before.

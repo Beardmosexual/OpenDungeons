@@ -92,7 +92,8 @@ public sealed class HudShape
 
     private void Put(int tile, int left, int top)
     {
-        if ((tile & 0x3ff) is Blank or 0 || top <= -8 || top >= Height)
+        // (Nothing written there is 0; the first tile with its colors is the "BU" of the Bug-Catching Net's name.)
+        if (tile == 0 || (tile & 0x3ff) == Blank || top <= -8 || top >= Height)
             return;
         for (int y = Math.Max(0, -top); y < 8 && top + y < Height; y++)
             for (int x = 0; x < 8 && left + x < Width; x++)
