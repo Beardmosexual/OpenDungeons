@@ -30,6 +30,9 @@ public sealed class MapScreen : ModHdScreen
     private uint[][] _small;
     private int _smallSide, _smallVersion = -1;
 
+    // The dungeon is shown as in a mirror: its map too.
+    private readonly bool _mirrored = OpenInteriors.Zoom.IsMirrored;
+
     public MapScreen(DungeonMap map, MapPictures pictures, bool swapped)
     {
         (_map, _pictures, _swapped) = (map, pictures, swapped);
@@ -64,7 +67,7 @@ public sealed class MapScreen : ModHdScreen
             Zoom(1 / 1.6f);
         if (IsNear)
         {
-            _xTo += ((input.Left ? 1 : 0) - (input.Right ? 1 : 0)) * PanStep;
+            _xTo += ((input.Left ? 1 : 0) - (input.Right ? 1 : 0)) * (_mirrored ? -PanStep : PanStep);
             _yTo += ((input.Up ? 1 : 0) - (input.Down ? 1 : 0)) * PanStep;
         }
         else if (input.Up || input.Down)
@@ -124,7 +127,7 @@ public sealed class MapScreen : ModHdScreen
         }
         if (_held is { } from && _unit > 0)
         {
-            (_xTo, _yTo) = (_xTo + (input.Mouse.X - from.X) / _pixel, _yTo + (input.Mouse.Y - from.Y) / _pixel);
+            (_xTo, _yTo) = (_xTo + (input.Mouse.X - from.X) / (_mirrored ? -_pixel : _pixel), _yTo + (input.Mouse.Y - from.Y) / _pixel);
             (_x, _y) = (_xTo, _yTo);
         }
         _held = input.Mouse;
@@ -173,6 +176,7 @@ public sealed class MapScreen : ModHdScreen
         }
         var clock = Stopwatch.StartNew();
         _map.Scene.Draw(_picture, w, h, _unit, view);
+        TurnAround(_picture, w);
         _took = clock.Elapsed.TotalSeconds;
         _drawn = (_map.Version, w, view, coarse);
         p.Pixels(w, h, _picture, new Rectangle(area.X, area.Y, w * coarse, h * coarse));
@@ -239,7 +243,18 @@ public sealed class MapScreen : ModHdScreen
             return;
         (_smallVersion, _smallSide) = (_map.Version, side);
         for (int f = 0; f < _small.Length; f++)
+        {
             _small[f] = _map.Scene.Levels[f].IsEmpty ? null : _map.Scene.Small(f, side);
+            if (_small[f] != null)
+                TurnAround(_small[f], side);
+        }
+    }
+
+    private void TurnAround(uint[] picture, int width)
+    {
+        if (_mirrored)
+            for (int row = 0; row < picture.Length; row += width)
+                Array.Reverse(picture, row, width);
     }
 
     private void DrawFound(UiPainter p, Rectangle area, float u)

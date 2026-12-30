@@ -924,6 +924,9 @@ public sealed class Shade
         float scale = p.GameScale, hudX = (to.Width / scale - 256) / 2;
         float Across(int x) => (x / (float)_view.Width - part.X) / part.Z * to.Width;
         float Down(int y) => (y / (float)_view.Height - part.Y) / part.W * to.Height;
+        // (As in a mirror, its left is on the right.)
+        if (part.Z < 0)
+            (l, r) = (r, l);
         int left = Math.Max((int)MathF.Round(Across(l)), 0), right = Math.Min((int)MathF.Round(Across(r)), to.Width);
         int top = Math.Max((int)MathF.Round(Down(t)), 0), bottom = Math.Min((int)MathF.Round(Down(b)), to.Height);
         if (right <= left)

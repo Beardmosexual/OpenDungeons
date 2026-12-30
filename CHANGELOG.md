@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.46
+
+Made ready for Triforge 1.11.0. With its new option "Mirrored dungeons" (and the mirrored worlds), darkness, the lantern and all other lights are on the right side again, and the HD dungeon map is mirrored too. With its new HUD layouts, no grey marks stay in dark rooms where the word LIFE and the magic bar used to be.
+
 ## 2.0.45
 
 With Beardmo's Immersive Hyrule on, light no longer falls on the broken edge of a pit, where it stood as bright bars.
