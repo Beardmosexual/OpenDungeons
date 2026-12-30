@@ -47,7 +47,7 @@ public sealed class Tops
             if (parts.Length != 2 || parts[1].Length != Side * Side / 4 || !int.TryParse(parts[0], out int room))
                 continue;
             known[room] = Enumerable.Range(0, Side * Side).Select(i => ("0123456789abcdef".IndexOf(parts[1][i / 4]) >> i % 4 & 1) != 0).ToArray();
-            _pieces.Remove(room);
+            Forget(room);
         }
     }
 
@@ -98,13 +98,13 @@ public sealed class Tops
         {
             if (!_towers.Remove(room))
                 _towers.Add(room);
-            _pieces.Remove(room);
+            Forget(room);
         }
         if (_tops.TryGetValue(room, out var before) && now.AsSpan().SequenceEqual(before) && _caps.TryGetValue(room, out before) && caps.AsSpan().SequenceEqual(before))
             return;
         _tops[room] = now;
         _caps[room] = caps;
-        _pieces.Remove(room);
+        Forget(room);
     }
 
     /// <summary>The shade of a quarter of a room (0 to 3, left to right and down); none when it is not known.</summary>
@@ -212,7 +212,41 @@ public sealed class Tops
     public bool Covers(int room, int x, int y) => _upper.TryGetValue(room, out var upper) && upper[(y >> 3) * Side + (x >> 3)];
 
     /// <summary>How dark a point of a room is for it, 0 to 1.</summary>
-    public float At(int room, int x, int y) =>
+    public float At(int room, int x, int y)
+    {
+        if ((uint)x >= Quarter * 2 || (uint)y >= Quarter * 2)
+            return Work(room, x, y);
+        if (room != _keptRoom)
+        {
+            if (!_kept.TryGetValue(room, out _keptAt))
+            {
+                if (_kept.Count >= MostKept)
+                    _kept.Clear();
+                _kept[room] = _keptAt = new float[4][];
+            }
+            _keptRoom = room;
+        }
+        ref var quarter = ref _keptAt[(int)((uint)y / Quarter * 2 + (uint)x / Quarter)];
+        if (quarter == null)
+            Array.Fill(quarter = new float[Quarter * Quarter], -1);
+        ref float known = ref quarter[(int)((uint)y % Quarter * Quarter + (uint)x % Quarter)];
+        return known >= 0 ? known : known = Work(room, x, y);
+    }
+
+    // Worked out once for each pixel, until some room's tops change.
+    private const int MostKept = 8;
+    private readonly Dictionary<int, float[][]> _kept = new();
+    private int _keptRoom = -1;
+    private float[][] _keptAt;
+
+    private void Forget(int room)
+    {
+        _pieces.Remove(room);
+        _kept.Remove(room);
+        _keptRoom = -1;
+    }
+
+    private float Work(int room, int x, int y) =>
         IsRound(room, x, y) ? 1 : _tops.TryGetValue(room, out var tops) ? Alpha(tops, CapsOf(room), x, y, HasRound(room)) : 0;
 
     /// <summary>Half of a pillar's top, the same tiles in every dungeon, and on which side of it the wall's top is.</summary>

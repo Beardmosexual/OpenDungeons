@@ -93,6 +93,7 @@ public sealed class Shade
     // Each one's light on the ground in this picture, and one more: 0 not worked out yet.
     private readonly float[][] _fields = new float[Sparks.Most][];
     private readonly Body[][] _by = new Body[Sparks.Most][];
+    private readonly (int, int, int, int, bool, int, int, int, bool, object)[] _kept = new (int, int, int, int, bool, int, int, int, bool, object)[Sparks.Most];
     private readonly Flames _flames = new();
     // What the game's own light around flames gives, in a dark room it lights itself.
     private readonly Pools _pools = new();
@@ -196,7 +197,7 @@ public sealed class Shade
     private static int HudDown() => Math.Max(0, -(short)Game.Memory.BG3VOFS_copy2);
 
     // The HD shade for the picture being shown, which can be between two frames.
-    private void Make()
+    private bool Make()
     {
         var v = Game.World.View;
         var (cx, cy) = Between.Camera;
@@ -214,7 +215,7 @@ public sealed class Shade
             moved = moved * 31 + bx * 64 + by;
         }
         if (!_new && _made == (_view, link, moved))
-            return;
+            return false;
         if (_new)
             _hud.Read(_hudDown, -HudX, _view.Width);
         (_new, _made) = (false, (_view, link, moved));
@@ -222,21 +223,24 @@ public sealed class Shade
         if (moved != 0 || _bodies != _standing)
             _bodies = _standing.Select(b => Between.Sprite(b.Slot) is var (bx, by) ? b with { X = b.X + bx, Y = b.Y + by } : b).ToArray();
         _sparks = _flying.Length == 0 ? _flying : Array.ConvertAll(_flying, s => Between.Thing(s.Thing) is var (bx, by) ? s with { X = s.X + bx, Y = s.Y + by } : s);
-        Lead();
         _hollow = AppContext.GetData("ImmersiveHyrule.IsHollow") as Func<int, int, bool>;
         _flames.Move(_sparks, _view.X - _ox, _view.Y - _oy, _view.Width, _view.Height, (level, x, y) => Hidden(level, x, y) || _map == null && _over != null && _over(x, y) > 0);
         for (int i = 0; i < _sparks.Length; i++)
         {
             var s = _sparks[i];
-            if (_fields[i] != null)
-                Array.Clear(_fields[i]);
             _by[i] = Array.FindAll(_bodies, b => b.Level == s.Level && Math.Abs(b.X - s.X) < s.Reach + 20 && Math.Abs(b.Y - s.Y) < s.Reach + 20);
+            // What gets there is kept for as long as nothing in the way has moved, and neither has it.
+            bool his = _living && s.Level == _lamp.Level && Math.Abs(_lamp.X - s.X) < s.Reach + 20 && Math.Abs(_lamp.Y - s.Y) < s.Reach + 20;
+            var kept = (s.X + _ox, s.Y + _oy, s.Level, s.Reach, s.Shot > 0, _changes, his ? _lamp.X : int.MinValue, his ? _lamp.Y : 0, his && _link != null, (object)_map ?? _over);
+            if (_fields[i] != null && (_by[i].Length > 0 || _over != null || !kept.Equals(_kept[i])))
+                Array.Clear(_fields[i]);
+            _kept[i] = _by[i].Length > 0 ? default : kept;
         }
         _patches.Clear();
         if (_map == null)
         {
             Plain();
-            return;
+            return true;
         }
         (_beams.Link, _beams.LinkSeen, _beams.NoLink) = ((_lamp.X, _lamp.Y + 2), _link != null, !_living);
         _beams.Walk(_bodies);
@@ -275,6 +279,7 @@ public sealed class Shade
                 Glows(left, top, right, bottom, _shown[zone] * (1 - _dark[zone] * (1 - InDark)));
                 Edges(qx, qy, x0 - Over, y0 - Over, x1 + Over, y1 + Over);
             }
+        return true;
     }
 
     // ---- Link's lamp, and what stands in the light ----
@@ -290,14 +295,22 @@ public sealed class Shade
     {
         // The ground's is worked out once, in cells of two, a shot's by the pixel: its light is small.
         const int Half = Light.BlastLength / 2 + 1, Across = Half * 2;
-        int by = _sparks[index].Shot > 0 ? 0 : 1;
-        int cx = ((int)MathF.Floor(x) - _sparks[index].X >> by) + Half, cy = ((int)MathF.Floor(y) - _sparks[index].Y >> by) + Half;
         if (_self)
             return Reaching(index, x, y, -1);
-        if (cx < 0 || cy < 0 || cx >= Across || cy >= Across)
+        ref readonly var s = ref _sparks[index];
+        int by = s.Shot > 0 ? 0 : 1;
+        int cx = ((int)MathF.Floor(x) - s.X >> by) + Half, cy = ((int)MathF.Floor(y) - s.Y >> by) + Half;
+        if ((uint)cx >= Across || (uint)cy >= Across)
+            return 0;
+        // (Asked at the cell's own middle, whichever of its pixels is wanted: it is the same from picture to picture.)
+        float dx = (cx - Half << by) + by * 0.5f, dy = (cy - Half << by) + by * 0.5f;
+        float light = Light.Spark(dx, dy, s.Reach);
+        if (light <= 0)
             return 0;
         ref float known = ref (_fields[index] ??= new float[Across * Across])[cy * Across + cx];
-        return known > 0 ? known - 1 : (known = 1 + (IsPit(_sparks[index].Level, x, y) ? 0 : Reaching(index, x, y, -1))) - 1;
+        if (known <= 0)
+            known = 1 + (IsPit(s.Level, s.X + dx, s.Y + dy) ? 0 : Passing(index, s.X + dx, s.Y + dy, -1));
+        return Math.Min(1, s.Much * light) * (known - 1);
     }
 
     // Beardmo's Immersive Hyrule breaks the edge of a floor away beside a pit, and says where one sees into the pit there: it is
@@ -329,9 +342,16 @@ public sealed class Shade
     {
         var s = _sparks[index];
         float light = Math.Min(1, s.Much * Light.Spark(x - s.X, y - s.Y, s.Reach));
-        if (light <= 0 || Hidden(s.Level, x, y))
+        return light <= 0 ? 0 : light * Passing(index, x, y, skip);
+    }
+
+    // How much of it nothing stops.
+    private float Passing(int index, float x, float y, int skip)
+    {
+        var s = _sparks[index];
+        if (Hidden(s.Level, x, y))
             return 0;
-        light *= _reaches[index].At(new Lamp(s.X, s.Y - LampReach.Feet, 0, 0, 1, s.Level, 0), x, y, _at, _changes, _by[index], skip);
+        float light = _reaches[index].At(new Lamp(s.X, s.Y - LampReach.Feet, 0, 0, 1, s.Level, 0), x, y, _at, _changes, _by[index], skip);
         return light <= 0 || !_living || _self || s.Level != _lamp.Level ? light : light * Solids.PastOne(_lamp.X, _lamp.Y + 2, 7, s.X, s.Y, x, y, 0, _link != null, true);
     }
 
@@ -340,29 +360,65 @@ public sealed class Shade
         if (IsHollow((int)x, (int)y))
             return 0;
         float light = 0, beam = 0;
-        for (int i = 0; i < _sparks.Length; i++)
-            if ((_sparks[i].Of & of) != 0)
+        for (int n = 0; n < _nears; n++)
+        {
+            int i = _nearby[n];
+            ref readonly var s = ref _sparks[i];
+            if ((s.Of & of) == 0)
+                continue;
+            if (s.Shot > 0)
             {
-                if (_sparks[i].Shot > 0)
-                {
-                    // Those of one shot run into each other, two shots add up.
-                    if (_leads[i])
-                        light = Light.Add(light, ShotAt(i, x, y));
-                    continue;
-                }
-                float one = Math.Min(1, SparkAt(i, x, y));
-                (light, beam) = _sparks[i].Bead ? (light, Math.Max(beam, one)) : (Light.Add(light, one), beam);
+                // Those of one shot run into each other, two shots add up.
+                if (_leads[n])
+                    light = Light.Add(light, ShotAt(n, x, y));
+                continue;
             }
+            float one = Math.Min(1, SparkAt(i, x, y));
+            if (one <= 0)
+                continue;
+            if (s.Bead)
+                beam = Math.Max(beam, one);
+            else
+                light = Light.Add(light, one);
+        }
         return Light.Add(light, beam);
     }
 
-    // Which are the first of their shot's.
+    // The lights that get to the rectangle being laid, for no other is asked there: which of the sparks, and those that are the
+    // first of their shot's among them; the fires; the ways in; and whether his lamp does.
+    private readonly int[] _nearby = new int[Sparks.Most];
     private readonly bool[] _leads = new bool[Sparks.Most];
+    private int _nears;
+    private readonly List<(int X, int Y)> _nearFires = new();
+    private readonly List<int> _nearWays = new();
+    private bool _nearLamp;
 
-    private void Lead()
+    private static bool Meets((int L, int T, int R, int B) a, int l, int t, int r, int b) => a.L < r && a.R > l && a.T < b && a.B > t;
+
+    private void Around(int l, int t, int r, int b, int zone)
     {
+        _nears = 0;
         for (int i = 0; i < _sparks.Length; i++)
-            _leads[i] = _sparks[i].Shot > 0 && !_sparks.Take(i).Any(s => s.Shot == _sparks[i].Shot);
+        {
+            var s = _sparks[i];
+            if (s.Much <= 0 || !Meets((s.X - s.Reach, s.Y - s.Reach, s.X + s.Reach + 1, s.Y + s.Reach + 1), l, t, r, b))
+                continue;
+            _leads[_nears] = s.Shot > 0;
+            for (int n = 0; n < _nears && _leads[_nears]; n++)
+                _leads[_nears] = _sparks[_nearby[n]].Shot != s.Shot;
+            _nearby[_nears++] = i;
+        }
+        _nearLamp = _lamp.Flicker > 0 && Meets(Around(), l, t, r, b);
+        _nearFires.Clear();
+        foreach (var (x, y) in Fires)
+            if (Meets((x - Light.FireLength, y - Light.FireLength, x + Light.FireLength, y + Light.FireLength), l, t, r, b))
+                _nearFires.Add((x, y));
+        _nearWays.Clear();
+        if (zone < 0)
+            return;
+        foreach (int i in _map.WaysOf(zone))
+            if (_ways[i] > 0 && _dark[_map.Doorways[i].Other(zone)] <= 0 && _beams.Place(i, zone) is var p && Meets((p.L - Tile, p.T - Tile, p.R + Tile, p.B + Tile), l, t, r, b))
+                _nearWays.Add(i);
     }
 
     // A shot's light with that of the balls behind it: the strongest there, with no edge where one becomes the next.
@@ -370,8 +426,8 @@ public sealed class Shade
     {
         const float Hard = 6;
         float most = 0, sum = 0;
-        for (int i = first; i < _sparks.Length; i++)
-            if (_sparks[i].Shot == _sparks[first].Shot && Math.Min(1, SparkAt(i, x, y)) is > 0 and var one)
+        for (int n = first; n < _nears; n++)
+            if (_nearby[n] is var i && _sparks[i].Shot == _sparks[_nearby[first]].Shot && Math.Min(1, SparkAt(i, x, y)) is > 0 and var one)
             {
                 most = Math.Max(most, one);
                 sum += MathF.Pow(one, Hard);
@@ -475,7 +531,7 @@ public sealed class Shade
     {
         if (_lamp.Flicker <= 0)
             return;
-        Lay(left, top, right, bottom, new() { Around() }, (x, y) => LampAt(x, y) is > 0 and var light ? _lamp.InHand * much * light * (1 - UnderTop(x, y)) : 0, (_, _, light) => _lamp.InHand * much * light, null, Glow.Lamp, Glow.Lamp);
+        Lay(left, top, right, bottom, new() { Around() }, (x, y) => LampAt(x, y) is > 0 and var light ? _lamp.InHand * much * light * (1 - UnderTop(x, y)) : 0, (_, _, light) => _lamp.InHand * much * light, null, Glow.Lamp, Glow.Lamp, true);
     }
 
     private (int L, int T, int R, int B) Around() =>
@@ -565,16 +621,17 @@ public sealed class Shade
             lit.Add(Around());
         Lay(x0, y0, x1, y1, lit,
             (x, y) => All(x, y) is > 0.004f and var all ? Less(Got(x, y) * (1 - UnderTop(x, y)), all, _pools.At(x, y)) : 0,
-            OfSprite, null, 0, Glow.All);
+            OfSprite, null, 0, Glow.All, lamp);
         Glows(x0, y0, x1, y1, InDark);
 
-        float Cone(int x, int y) => lamp ? Light.Cone(x - _lamp.X, y - _lamp.Y, _lamp.FaceX, _lamp.FaceY) * _lamp.Flicker : 0;
+        float Cone(int x, int y) => lamp && _nearLamp ? Light.Cone(x - _lamp.X, y - _lamp.Y, _lamp.FaceX, _lamp.FaceY) * _lamp.Flicker : 0;
         // (Of its lights at one place it takes the strongest.)
         float All(int x, int y)
         {
             float all = Cone(x, y);
-            foreach (var s in _sparks)
-                all = Math.Max(all, Math.Min(1, s.Much) * Light.Round(x - s.X, y - s.Y, s.Reach));
+            for (int n = 0; n < _nears; n++)
+                if (_sparks[_nearby[n]] is var s)
+                    all = Math.Max(all, Math.Min(1, s.Much) * Light.Round(x - s.X, y - s.Y, s.Reach));
             return all;
         }
         float Got(int x, int y)
@@ -584,8 +641,8 @@ public sealed class Shade
                 got = 0;
             if (got > 0)
                 got *= _reach.At(_lamp, x, y, _at, _changes, _near);
-            for (int i = 0; i < _sparks.Length; i++)
-                got = Math.Max(got, SparkAt(i, x, y));
+            for (int n = 0; n < _nears; n++)
+                got = Math.Max(got, SparkAt(_nearby[n], x, y));
             return got;
         }
         float OfSprite(int x, int y, float light)
@@ -608,15 +665,15 @@ public sealed class Shade
         float dark = _dark[zone];
         if (dark <= 0)
             return 0;
-        float light = LampAt(x, y);
-        foreach (var (fx, fy) in Fires)
+        float light = _nearLamp ? LampAt(x, y) : 0;
+        foreach (var (fx, fy) in _nearFires)
             if (Math.Abs(x - fx) < Light.FireLength && Math.Abs(y - fy) < Light.FireLength)
                 light = Math.Max(light, Light.Fire(x - fx, y - fy));
-        if (_sparks.Length > 0)
+        if (_nears > 0)
             light = Light.Add(light, SparksAt(x, y, Glow.All));
-        foreach (int i in _map.WaysOf(zone))
+        foreach (int i in _nearWays)
         {
-            if (_ways[i] > 0 && _dark[_map.Doorways[i].Other(zone)] <= 0 && !Hidden(_beams.LevelOf(i, zone), x, y))
+            if (!Hidden(_beams.LevelOf(i, zone), x, y))
                 light = Light.Add(light, _ways[i] * _beams.At(i, zone, x, y));
         }
         return light <= 0 ? dark : dark * (1 - light * (1 - UnderTop(x, y)));
@@ -632,14 +689,13 @@ public sealed class Shade
             if (_ways[i] > 0 && _dark[_map.Doorways[i].Other(zone)] <= 0)
                 lit.Add(_beams.Place(i, zone));
         float shown = _shown[zone];
-        Lay(left, top, right, bottom, lit, (x, y) => 1 - shown * (1 - DarkAt(zone, x, y)), (_, _, light) => 1 - shown * (1 - _dark[zone] * (1 - light)), 1 - shown * (1 - _dark[zone]), 0, Glow.All);
+        Lay(left, top, right, bottom, lit, (x, y) => 1 - shown * (1 - DarkAt(zone, x, y)), (_, _, light) => 1 - shown * (1 - _dark[zone] * (1 - light)), 1 - shown * (1 - _dark[zone]), 0, Glow.All, true, zone);
     }
 
     // Lays a shade on a rectangle: small cells where some light can be, a sprite's pixels one by one (sprite: its shade
     // by the light on it), one patch for the rest.
-    private void Lay(int left, int top, int right, int bottom, List<(int L, int T, int R, int B)> lit, Func<int, int, float> shade, Func<int, int, float, float> sprite, float? rest, Glow light, Glow by)
+    private void Lay(int left, int top, int right, int bottom, List<(int L, int T, int R, int B)> lit, Func<int, int, float> shade, Func<int, int, float, float> sprite, float? rest, Glow light, Glow by, bool lamp = false, int zone = -1)
     {
-        bool Meets((int L, int T, int R, int B) a, int l, int t, int r, int b) => a.L < r && a.R > l && a.T < b && a.B > t;
         lit.RemoveAll(a => !Meets(a, left, top, right, bottom));
         var faces = new List<(int L, int T, int R, int B)>();
         foreach (var b in _bodies)
@@ -670,26 +726,37 @@ public sealed class Shade
             for (int i = 0; i + 1 < xs.Count; i++)
             {
                 int l = xs[i], t = ys[j], r = xs[i + 1], b = ys[j + 1];
-                if (faces.Exists(a => Meets(a, l, t, r, b)))
-                    Pixels(l, t, r, b, shade, sprite, light, by);
-                else if (lit.Exists(a => Meets(a, l, t, r, b)))
-                    Cells(l, t, r, b, shade, light, _sparks.Any(s => s.Shot > 0 && Meets((s.X - s.Reach, s.Y - s.Reach, s.X + s.Reach, s.Y + s.Reach), l, t, r, b)) || MayBreak(l, t, r, b) ? 1 : 2);
-                else if (rest is > 0)
-                    _patches.Add(new Patch(l, t, r - l, b - t, rest.Value, light));
+                bool face = faces.Exists(a => Meets(a, l, t, r, b));
+                if (!face && !lit.Exists(a => Meets(a, l, t, r, b)))
+                {
+                    if (rest is > 0)
+                        _patches.Add(new Patch(l, t, r - l, b - t, rest.Value, light));
+                    continue;
+                }
+                Around(l, t, r, b, zone);
+                bool his = lamp && _nearLamp;
+                // (Where a fire's light meets his, neither may move with the other's cells: there it is done by the pixel.)
+                bool both = his && (_nears > 0 || _nearFires.Count > 0);
+                if (face)
+                    Pixels(l, t, r, b, shade, sprite, light, by, his, both);
+                else
+                    Cells(l, t, r, b, shade, light, both, both || _nearby.Take(_nears).Any(i => _sparks[i].Shot > 0) || MayBreak(l, t, r, b) ? 1 : 2, his);
             }
     }
 
     // Around a sprite: its own pixels one by one, the ground's in cells of two.
-    private void Pixels(int left, int top, int right, int bottom, Func<int, int, float> shade, Func<int, int, float, float> sprite, Glow light, Glow by)
+    private void Pixels(int left, int top, int right, int bottom, Func<int, int, float> shade, Func<int, int, float, float> sprite, Glow light, Glow by, bool his, bool fine)
     {
         const int Fine = 40;
         int width = right - left;
+        _above.Clear();
         var ground = new float[width / 2 + 2];
         for (int y = top; y < bottom; y++)
         {
-            if (y == top || ((y ^ _lamp.Y) & 1) == 0)
+            if (y == top || fine || ((y ^ (his ? _lamp.Y : 0)) & 1) == 0)
                 Array.Fill(ground, -1);
             int start = left;
+            _row.Clear();
             float run = -1;
             for (int x = left; x < right; x++)
             {
@@ -711,8 +778,8 @@ public sealed class Shade
                 }
                 else
                 {
-                    ref float known = ref ground[x - left + (_lamp.X + left & 1) >> 1];
-                    if (known < 0)
+                    ref float known = ref ground[x - left + ((his ? _lamp.X : 0) + left & 1) >> 1];
+                    if (known < 0 || fine)
                         known = shade(x, y);
                     a = IsHollow(x, y) ? shade(x, y) : known;
                 }
@@ -720,37 +787,91 @@ public sealed class Shade
                 if (a == run)
                     continue;
                 if (run > 0)
-                    _patches.Add(new Patch(start, y, x - start, 1, run, light));
+                    Put(start, y, x - start, 1, run, light);
                 (start, run) = (x, a);
             }
             if (run > 0)
-                _patches.Add(new Patch(start, y, right - start, 1, run, light));
+                Put(start, y, right - start, 1, run, light);
+            (_above, _row) = (_row, _above);
         }
     }
 
-    // In cells laid out from Link: the lamp's edge stays with him.
-    private void Cells(int left, int top, int right, int bottom, Func<int, int, float> shade, Glow light, int cell)
+    // In cells: laid out from Link where his lamp shines, so that its edge stays with him, else from the floor. (A fire's light
+    // in his cells would move with every step he takes.)
+    private void Cells(int left, int top, int right, int bottom, Func<int, int, float> shade, Glow light, bool both, int cell, bool his)
     {
-        int offX = _lamp.X & 1, offY = _lamp.Y & 1;
+        // By the pixel only where his lamp gets to: a tile at a time.
+        int first = left >> 3;
+        Span<bool> lit = stackalloc bool[(right - 1 >> 3) - first + 1];
+        Span<float> ground = stackalloc float[(right - left >> 1) + 2];
+        // (Where shots light it, that is by the pixel all over.)
+        bool pairs = both && !_nearby.Take(_nears).Any(i => _sparks[i].Shot > 0) && !MayBreak(left, top, right, bottom);
+        _above.Clear();
+        int offX = his ? _lamp.X & 1 : 0, offY = his ? _lamp.Y & 1 : 0;
         int Next(int at, int off, int end) => Math.Min(end, at + cell - ((at - off) % cell + cell) % cell);
         for (int y = top, y1; y < bottom; y = y1)
         {
             y1 = Next(y, offY, bottom);
             int start = left;
             float run = -1;
+            _row.Clear();
+            if (pairs)
+            {
+                if (y == top || (y & 7) == 0)
+                    for (int i = 0; i < lit.Length; i++)
+                        lit[i] = LampOn((first + i) * 8 + 4, (y & ~7) + 4);
+                if (y == top || (y & 1) == 0)
+                    ground.Fill(-1);
+            }
             for (int x = left, x1; x < right; x = x1)
             {
                 x1 = Next(x, offX, right);
-                float a = MathF.Round(shade(Math.Max(x, x1 - 1), Math.Max(y, y1 - 1)) * 96) / 96;
+                float a;
+                if (pairs && !lit[(x >> 3) - first])
+                {
+                    ref float known = ref ground[(x >> 1) - (left >> 1)];
+                    a = known >= 0 ? known : known = MathF.Round(shade(x | 1, y | 1) * 96) / 96;
+                }
+                else
+                    a = MathF.Round(shade(Math.Max(x, x1 - 1), Math.Max(y, y1 - 1)) * 96) / 96;
                 if (a == run)
                     continue;
                 if (run > 0)
-                    _patches.Add(new Patch(start, y, x - start, y1 - y, run, light));
+                    Put(start, y, x - start, y1 - y, run, light);
                 (start, run) = (x, a);
             }
             if (run > 0)
-                _patches.Add(new Patch(start, y, right - start, y1 - y, run, light));
+                Put(start, y, right - start, y1 - y, run, light);
+            (_above, _row) = (_row, _above);
         }
+    }
+
+    // Whether his lamp can light some of the tile with this middle. (Its cone, a tile's half further out.)
+    private bool LampOn(int x, int y)
+    {
+        const float Half = 6;
+        float dx = x - _lamp.X, dy = y - _lamp.Y, dist = MathF.Sqrt(dx * dx + dy * dy);
+        return dist < 14 + Half || dist < Light.LampLength + Half && dx * _lamp.FaceX + dy * _lamp.FaceY > 0.45f * dist - 1.45f * Half;
+    }
+
+    // The patches of a row, and of the one above: one that goes on below is the same patch.
+    private List<int> _row = new(), _above = new();
+    private int _below;
+
+    private void Put(int x, int y, int w, int h, float alpha, Glow light)
+    {
+        if (_row.Count == 0)
+            _below = 0;
+        while (_below < _above.Count && _patches[_above[_below]].X < x)
+            _below++;
+        if (_below < _above.Count && _patches[_above[_below]] is var a && a.X == x && a.W == w && a.Alpha == alpha && a.Y + a.H == y)
+        {
+            _patches[_above[_below]] = a with { H = a.H + h };
+            _row.Add(_above[_below]);
+            return;
+        }
+        _row.Add(_patches.Count);
+        _patches.Add(new Patch(x, y, w, h, alpha, light));
     }
 
     // The room he comes from while the view slides over: it stays in sight, as dark as it was.
@@ -869,15 +990,34 @@ public sealed class Shade
     {
         if (!_on)
             return;
-        Make();
+        bool made = Make();
         if (_patches.Count == 0)
             return;
         var to = p.GameView;
         float sx = to.Width / (float)_view.Width, sy = to.Height / (float)_view.Height;
         int vx = _view.X - _ox, vy = _view.Y - _oy;
         var zoom = Zoom.Shown;
+        // All of it as one picture, a point of it for each of the game's: thousands of rectangles take the graphics card's
+        // driver longer than a fast screen leaves for a picture.
+        bool whole = zoom == null && Sheet.Works;
+        if (whole && !made && _laid == (to, _view))
+        {
+            foreach (var (place, color) in _behind)
+                p.Fill(place, color);
+            _sheet.Draw(p, to);
+            return;
+        }
+        _behind.Clear();
+        _laid = whole ? (to, _view) : default;
+        if (whole)
+            _sheet.Clear(_view.Width, _view.Height);
         void Fill(int l, int t, int r, int b, Color c)
         {
+            if (whole)
+            {
+                _sheet.Lay(l, t, r, b, c);
+                return;
+            }
             int px = to.X + (int)MathF.Round(l * sx), py = to.Y + (int)MathF.Round(t * sy);
             int w = to.X + (int)MathF.Round(r * sx) - px, h = to.Y + (int)MathF.Round(b * sy) - py;
             if (w > 0 && h > 0)
@@ -888,7 +1028,11 @@ public sealed class Shade
         {
             for (int parts = _hud.Behind(x - HudX, y, light), i = 0; parts >> i != 0; i++)
                 if ((parts >> i & 1) != 0 && Part(to.X + x * sx, to.Y + y * sy, sx, sy, i, light) is { Width: > 0, Height: > 0 } q)
+                {
                     p.Fill(q, c);
+                    if (whole)
+                        _behind.Add((q, c));
+                }
         }
         foreach (var a in _patches)
         {
@@ -925,7 +1069,14 @@ public sealed class Shade
                 }
             }
         }
+        if (whole)
+            _sheet.Draw(p, to);
     }
+
+    private readonly Sheet _sheet = new();
+    // What the sheet was laid for, and what is drawn behind the HUD's pixels beside it.
+    private (Rectangle, (int, int, int, int)) _laid;
+    private readonly List<(Rectangle, Color)> _behind = new();
 
     // One of the 3 x 3 parts of a pixel that begins there in the window and is this large. (A window's pixel with its middle just
     // on the line between two parts can be either's: the graphics card decides. So the dark takes it along, and light,

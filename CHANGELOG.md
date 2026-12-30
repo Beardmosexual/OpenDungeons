@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.52
+
+In dark rooms, the light of torches, fire bars and sparks no longer jumps by a pixel with every step Link takes, which made rooms full of fire look like they were shaking. Dark rooms also take far less work to draw, so they run smoother on fast screens.
+
 ## 2.0.51
 
 Enemies are no longer there twice when you come into a dungeon through a front door with shutters behind it, as in Eastern Palace, Palace of Darkness, Desert Palace, Turtle Rock, Skull Woods and Thieves' Town. Parallel Worlds: the Book of Mudora lies on its shelf again, where a key was.
