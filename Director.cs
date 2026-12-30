@@ -301,6 +301,10 @@ public sealed class Director
         if (!arrives && _frames > SettleFrames && _locks.Step(_map, room, _here < 0 ? null : _map.Zones[_here], _ox, _oy, _progress.Opened))
             return;
         _doors.Update(_map, room, _here < 0 ? null : _map.Zones[_here], Game.Link.X + 8 - _ox, Game.Link.Y + 12 - _oy, _inDoorway, _frames > SettleFrames, _enemies, _painter);
+        // The game brings the floor in only while nothing moves. Shutters set going as Link comes in, as by a way in from outside, put
+        // that off, and enemies put in meanwhile would be there twice.
+        if (_frames == 1 && m.submodule_index != 0)
+            _frames = 0;
     }
 
     /// <summary>Before a game frame, once all else is done: tiles changed go to the screen.</summary>

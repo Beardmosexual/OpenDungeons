@@ -11,8 +11,8 @@ public static class Hack
     private const string Name = "pw";
 
     // What its code does by a room's number, that a copy with another number would go without: the music of its tower's top (87, a7, b4),
-    // the tiles of a room once it is dark (0b).
-    private static readonly HashSet<int> Own = new() { 0x0b, 0x87, 0xa7, 0xb4 };
+    // the tiles of a room once it is dark (0b), the book on the library's shelf (107).
+    private static readonly HashSet<int> Own = new() { 0x0b, 0x87, 0xa7, 0xb4, 0x107 };
 
     // Moldorm, the Armos knights, the Lanmolas, Agahnim, Mothula, Arrghus, the Helmasaur King, Kholdstare, Vitreous, Trinexx, Blind, Ganon.
     private static readonly HashSet<int> Bosses = new() { 0x09, 0x53, 0x54, 0x7a, 0x88, 0x8c, 0x92, 0xa2, 0xbd, 0xcb, 0xce, 0xd6 };

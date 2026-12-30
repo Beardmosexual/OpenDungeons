@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.51
+
+Enemies are no longer there twice when you come into a dungeon through a front door with shutters behind it, as in Eastern Palace, Palace of Darkness, Desert Palace, Turtle Rock, Skull Woods and Thieves' Town. Parallel Worlds: the Book of Mudora lies on its shelf again, where a key was.
+
 ## 2.0.50
 
 With a picture filter on that rounds corners, such as Scale3x, no light dots stay around the counters of the HUD in dark rooms.
