@@ -65,6 +65,11 @@ public sealed class Builder
         rooms.SetBigRoom((RoomId)map.Head, map.Width, map.Height);
     }
 
+    // What other mods put in the game's room (tiles, looks, puzzles) shows in its copy too: a Triforge newer than the one this is built for.
+    private static readonly System.Reflection.PropertyInfo Shows = typeof(Room).GetProperty("ShowsWhatIsPutIn");
+
+    private static void Show(Room copy, int room) => Shows?.SetValue(copy, (RoomId?)room);
+
     /// <summary>Makes a floor's copies again from its rooms as they are now: another mod has put other things in them.</summary>
     public void Renew(FloorMap map)
     {
@@ -107,6 +112,7 @@ public sealed class Builder
                 d.SetStairDestination(i, Lead(room, (int)d.StairDestination(i)));
             KeepLowerLayer(room, map.Copy(room), d);
             rooms[(RoomId)map.Copy(room)].Set(d);
+            Show(rooms[(RoomId)map.Copy(room)], room);
         }
     }
 

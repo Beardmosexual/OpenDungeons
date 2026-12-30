@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.40
+
+What other mods put in a dungeon's rooms (tiles, looks, puzzles) shows in the joined rooms too, from Triforge 1.11.0 on.
+
 ## 2.0.39
 
 Lights have the color of what they come from. Antifairies light the room red, as do the fireballs of Medusas and Zoras and the sparks that run along walls; a wizzrobe's beam and the sword beam blue; fairies pink; the ball of Agahnim's that can be struck back, Mothula's rings and both Canes orange; the red boomerang red; the magic powder white; a charged sword the color of its blade. These give light now too: rings of antifairies, baris and buzzblobs while they shock, the fire Zazaks spit, the beam that turns Link into a rabbit, a Poe's lantern, the barrier at the Castle Tower, Zirros' bombs, the Mad Batter's bolts and Ganon's fire bats. The Ether medallion is brighter. Hammer pegs block light only while their bobbing head is out.
