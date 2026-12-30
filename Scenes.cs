@@ -29,6 +29,8 @@ public sealed class Scenes
     private readonly byte[] _rolled = new byte[RolledLength];
     private bool _rolls, _met;
     private readonly Usher _usher = new();
+    // Where Zelda set out for the priest.
+    private int? _from;
 
     public Scenes(Painter painter, Func<int, int> original)
     {
@@ -88,6 +90,7 @@ public sealed class Scenes
             foreach (var s in Game.Actors.Sprites)
                 if ((int)s.GameType == Priest && s.VarE == Priestly && s.Subtype2 == Greeting && s.AiState == 0 && s.State == SpriteState.Active)
                     s.Timer = room != Sanctuary || inside < Out ? Math.Max(s.Timer, Patience) : Math.Min(s.Timer, Patience);
+        Escort((Sanctuary >> 4) * 512);
         // The game brings its own two in during the first frame: these take their place after it.
         if (before < 0)
             return;
@@ -113,6 +116,26 @@ public sealed class Scenes
             foreach (var p in map.Sprites[Sanctuary].Where(p => p.Type == kind))
                 if (Game.Sprites[(SpriteId)kind].Spawn(left + (p.B1 << 4 & 0x1ff), top + (p.B0 << 4 & 0x1ff)) is { } s)
                     (s.Floor, s.State) = (p.B0 >> 7, (SpriteState)8);
+    }
+
+    // Zelda goes to the priest from Link's side by steps that are counted out from where the game stops him, in the doorway. Here he is
+    // further in when the priest speaks: each part of her way down the hall ends sooner, or she would come to stand below them.
+    private void Escort(int top)
+    {
+        const int Doorway = 56, Far = 128, Way = 46, First = 21, Going = 1;
+        var her = Game.Actors.Sprites.FirstOrDefault(s => (int)s.GameType == Zelda && s.State == SpriteState.Active && s.Subtype2 == Going && s.AiState == 0);
+        if (her == null)
+        {
+            _from = null;
+            return;
+        }
+        _from ??= her.Y;
+        int late = _from.Value - top - Doorway;
+        if (late is <= 0 or > Far - Doorway || her.VelocityY <= 0)
+            return;
+        int left = Math.Max(0, Way - late);
+        if (her.Y >= _from + (her.VarA <= 1 ? left * First / Way : left))
+            her.Timer = Math.Min(her.Timer, 1);
     }
 
     /// <summary>A state was loaded: they are there as they were.</summary>

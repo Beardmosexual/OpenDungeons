@@ -134,6 +134,8 @@ public sealed class MapArt
             return known;
         var d = Game.World.Rooms[(RoomId)room].Original;
         bool dark = d.LightsOut && d.Objects[1].Count is > 0 and <= MostObjects, moves = d.Effect == RoomEffect.MovingFloor;
+        // (A room's walls can be on both levels: the platforms before them are on the upper one, as in Turtle Rock's room of pipes.)
+        bool over = Sight.IsUpperOver(d);
         Dictionary<int, uint> other = null;
         if (dark || moves)
             try
@@ -141,7 +143,7 @@ public sealed class MapArt
                 var with = Sight.AsKept(room, d, kept, () => Plain(d, false));
                 if (dark)
                     d.Objects[1].Clear();
-                var without = Sight.AsKept(room, d, kept, () => Plain(d, moves));
+                var without = Sight.AsKept(room, d, kept, () => Plain(d, over || moves));
                 other = Enumerable.Range(0, with.Length).Where(i => with[i] != without[i]).ToDictionary(i => i, i => Rounded(without[i]));
             }
             catch (Exception e) when (e is NullReferenceException or TargetInvocationException or InvalidOperationException or InvalidCastException or ArgumentException)

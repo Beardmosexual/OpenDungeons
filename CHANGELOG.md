@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.55
+
+The HD dungeon map shows the platforms and skull pots that lie over the walls of dark rooms, as on Turtle Rock's B2, pots that were missing in the Castle Tower and the Palace of Darkness, and the stairs in Eastern Palace's dark room. In the Sanctuary, Zelda stops beside the priest again instead of walking on past him.
+
 ## 2.0.54
 
 The HD dungeon map shows what lies on a room's upper level again where the lower one passes under it: Turtle Rock's pipes, the bridges and chests of Eastern Palace and Thieves' Town, the castle's balconies. The lava under Turtle Rock's pipes is there too.

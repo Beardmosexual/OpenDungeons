@@ -87,6 +87,10 @@ public sealed class Sight
     private static Dictionary<int, uint[]> MadeOfPattern(int room, RoomDefinition d) =>
         s_made.TryGetValue(room, out var known) ? known : s_made[room] = MapArt.Made(d, PatternOf(room));
 
+    /// <summary>Whether a room's upper level is put over its lower one (see <see cref="MapArt.PutUpperOver"/>).</summary>
+    internal static bool IsUpperOver(RoomDefinition d) =>
+        d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off && d.Effect != RoomEffect.MovingFloor;
+
     // The game's own picture has its lower level over the upper one: it is put under it here, and a pattern that is a pit is left out.
     private uint[] Draw(int room, RoomDefinition d, byte[] data, bool[] floor, bool tops, Dictionary<int, uint> other)
     {
@@ -127,11 +131,15 @@ public sealed class Sight
         else
             picture = With(null);
 
-        if (d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off && d.Effect != RoomEffect.MovingFloor)
+        if (IsUpperOver(d))
         {
             Game.Data.Assets.Replace(TileData, data);
             MapArt.PutUpperOver(picture, d, PatternOf(room));
         }
+
+        if (other != null)
+            foreach (var (i, color) in other)
+                picture[i] = picture[i] & 0xff000000 | color & 0xffffff;
 
         // Blocks and torches are not among its objects. Theirs are drawn as its pattern is, two by two: a block at the left, a torch by it.
         if (d.Blocks.Count + d.Torches.Count > 0)
@@ -153,9 +161,6 @@ public sealed class Sight
             if (d.Torches.Any(t => t.IsLit))
                 Put(d.Torches.Where(t => t.IsLit).Select(t => (t.X, t.Y)), Pair(LitTorch, LitTorch), 0);
         }
-        if (other != null)
-            foreach (var (i, color) in other)
-                picture[i] = picture[i] & 0xff000000 | color & 0xffffff;
         if (tops)
             Darken(picture, floor, Caps, Tops.HasLine(room));
         if (tops && Tops.IsTowerRoom(room))
