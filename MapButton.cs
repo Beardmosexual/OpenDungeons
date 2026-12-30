@@ -26,6 +26,7 @@ public sealed class MapButton
         Game.Events.Input.Read.Subscribe(Read);
         Game.Events.Game.FileStarted.Subscribe(_ => _art = null);
         Game.Events.Frame.Ended.Subscribe(_ => Step());
+        Trial.Listen(WholeMap, _log);
     }
 
     private void Read(InputArgs input)
@@ -85,7 +86,16 @@ public sealed class MapButton
     }
 
     /// <summary>The map of the dungeon he is in, null when there is none.</summary>
-    public DungeonMap Now()
+    public DungeonMap Now() => Now(_steps.In);
+
+    /// <summary>For the benchmark: with every room seen and nothing drawn yet, so it has as much to do on every run.</summary>
+    private MapScreen WholeMap()
+    {
+        _art = null;
+        return _options.HdMap && CanOpen() && Now(_ => 0xf) is { } map ? new MapScreen(map, _pictures, _options.SwapMap) : null;
+    }
+
+    private DungeonMap Now(Func<int, int> been)
     {
         int dungeon = Game.Memory.cur_palace_index_x2 >> 1;
         if (MapPlan.Of(dungeon, _log) is not { } plan)
@@ -97,6 +107,6 @@ public sealed class MapButton
         var keys = !_keysMoved() ? DungeonMap.KeyCount.Places
             : _options.MovedKeys && !Game.World.Dungeons.UseUniversalKeys ? DungeonMap.KeyCount.Held : DungeonMap.KeyCount.Hidden;
         var keysOf = dungeon is Sewers or Castle ? new[] { Sewers, Castle }.Select(d => MapPlan.Of(d, _log)).Where(p => p != null).ToArray() : new[] { plan };
-        return new DungeonMap(plan, _art, _pictures, r => Kept(r, here), _steps.In, (room, x, y), keys, keysOf);
+        return new DungeonMap(plan, _art, _pictures, r => Kept(r, here), been, (room, x, y), keys, keysOf);
     }
 }

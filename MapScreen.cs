@@ -85,10 +85,45 @@ public sealed class MapScreen : ModHdScreen
         else
             (_xTo, _yTo) = (0, 0);
 
+        Move(passed);
+    }
+
+    // Everything a bit nearer to where it is going.
+    private void Move(double passed)
+    {
         float part = 1 - MathF.Exp((float)passed * -11);
         _floor = Toward(_floor, _chosen, part, .004f);
         _zoom = Toward(_zoom, _zoomTo, part, .004f);
         (_x, _y) = (Toward(_x, _xTo, part, .4f), Toward(_y, _yTo, part, .4f));
+    }
+
+    // In a benchmark (Trial.cs) it plays by itself: the floors one after the other, each looked at from near and moved about.
+    private const int EachFloor = 150;
+    private int _playedFor = -1;
+    private long _playedAt;
+
+    /// <summary>A frame of the game's more has passed.</summary>
+    public void PlayStep()
+    {
+        int at = ++_playedFor % EachFloor;
+        if (at == 0)
+            Choose(_playedFor / EachFloor % _map.Plan.Floors.Count);
+        else if (at is 40 or 50)
+            Zoom(1.6f);
+        else if (at is > 60 and < 100 && at % 10 == 0 && IsNear)
+            (_xTo, _yTo) = (_xTo + PanStep, _yTo - PanStep / 2);
+        else if (at is 110 or 120 or 130)
+            Zoom(1 / 1.6f);
+    }
+
+    /// <summary>What a picture of the screen takes besides drawing it.</summary>
+    public void PlayMove()
+    {
+        long now = Stopwatch.GetTimestamp();
+        double passed = _playedAt == 0 ? 0 : Math.Min(.1, Stopwatch.GetElapsedTime(_playedAt, now).TotalSeconds);
+        _playedAt = now;
+        _map.Step(_chosen, Budget);
+        Move(passed);
     }
 
     private static float Toward(float from, float to, float part, float least) => Math.Abs(to - from) <= least ? to : from + (to - from) * part;

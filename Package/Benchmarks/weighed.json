@@ -1,0 +1,24 @@
+{
+  "settings": [
+    {
+      "setting": "Settings / Dark wall tops",
+      "without": "Off"
+    },
+    {
+      "setting": "Settings / Light through doors",
+      "without": "Off"
+    },
+    {
+      "setting": "Settings / Solid objects block light",
+      "without": "Off"
+    },
+    {
+      "setting": "Settings / Living things block light",
+      "without": "Off"
+    },
+    {
+      "setting": "Settings / All lighting effects",
+      "without": "Off"
+    }
+  ]
+}

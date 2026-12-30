@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.47
+
+A benchmark of the mod's own. It plays through eight of the rooms where the mod has the most to do, and the HD map of Ganon's Tower, and shows how fast your device runs each. You find it in Options, SYSTEM, Benchmark. It can also tell you what each of the mod's light settings costs. It needs Triforge 1.11.0 or newer; the rest of the mod works as before.
+
 ## 2.0.46
 
 Made ready for Triforge 1.11.0. With its new option "Mirrored dungeons" (and the mirrored worlds), darkness, the lantern and all other lights are on the right side again, and the HD dungeon map is mirrored too. With its new HUD layouts, no grey marks stay in dark rooms where the word LIFE and the magic bar used to be.

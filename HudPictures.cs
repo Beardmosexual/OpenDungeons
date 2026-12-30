@@ -63,17 +63,23 @@ public sealed class HudPictures
         return found;
     }
 
+    /// <summary>Adds a drawing over the game's HUD that stays where it is, wherever the player puts the HUD.</summary>
+    public static void AddFixed(Action<UiPainter> drawing)
+    {
+        // (Since Triforge 1.0.4 a drawing can be moved unless it is said to be fixed, and the list below has it in an object of its own.)
+        if (Game.Ui.Hud.GetType().GetMethod("AddFixed", new[] { drawing.GetType() }) is { } fix)
+            fix.Invoke(Game.Ui.Hud, new object[] { drawing });
+        else
+            Game.Ui.Hud.Add(drawing);
+    }
+
     /// <summary>
     /// Adds a drawing over the game's picture, under all the others there (a card for an achievement, another mod's numbers), which
     /// are drawn in the order they were added. It is no part of the HUD that the player could move.
     /// </summary>
     public static void AddFirst(Action<UiPainter> drawing)
     {
-        // (Since Triforge 1.0.4 a drawing can be moved unless it is said to be fixed, and the list has it in an object of its own.)
-        if (Game.Ui.Hud.GetType().GetMethod("AddFixed", new[] { drawing.GetType() }) is { } fix)
-            fix.Invoke(Game.Ui.Hud, new object[] { drawing });
-        else
-            Game.Ui.Hud.Add(drawing);
+        AddFixed(drawing);
         if (typeof(UiPainter).Assembly.GetType("Triforge.Presentation.Ui.UiScreens")?.GetField("s_hud", Any)?.GetValue(null) is not IList list)
             return;
         lock (list)
