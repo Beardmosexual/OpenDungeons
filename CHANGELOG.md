@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.45
+
+With Beardmo's Immersive Hyrule on, light no longer falls on the broken edge of a pit, where it stood as bright bars.
+
 ## 2.0.44
 
 Eleven rooms whose floor was black on the HD dungeon map show it now, most of them in the Desert Palace, one in Misery Mire.

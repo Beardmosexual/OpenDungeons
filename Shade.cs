@@ -223,6 +223,7 @@ public sealed class Shade
             _bodies = _standing.Select(b => Between.Sprite(b.Slot) is var (bx, by) ? b with { X = b.X + bx, Y = b.Y + by } : b).ToArray();
         _sparks = _flying.Length == 0 ? _flying : Array.ConvertAll(_flying, s => Between.Thing(s.Thing) is var (bx, by) ? s with { X = s.X + bx, Y = s.Y + by } : s);
         Lead();
+        _hollow = AppContext.GetData("ImmersiveHyrule.IsHollow") as Func<int, int, bool>;
         _flames.Move(_sparks, _view.X - _ox, _view.Y - _oy, _view.Width, _view.Height, (level, x, y) => Hidden(level, x, y) || _map == null && _over != null && _over(x, y) > 0);
         for (int i = 0; i < _sparks.Length; i++)
         {
@@ -299,6 +300,24 @@ public sealed class Shade
         return known > 0 ? known - 1 : (known = 1 + (IsPit(_sparks[index].Level, x, y) ? 0 : Reaching(index, x, y, -1))) - 1;
     }
 
+    // Beardmo's Immersive Hyrule breaks the edge of a floor away beside a pit, and says where one sees into the pit there: it is
+    // lit no more than the pit is.
+    private Func<int, int, bool> _hollow;
+
+    private bool IsHollow(int x, int y) => _hollow != null && _hollow(x + _ox, y + _oy);
+
+    // Whether some floor can have broken away in a rectangle: a pit is in it, or beside it.
+    private bool MayBreak(int left, int top, int right, int bottom)
+    {
+        if (_hollow == null)
+            return false;
+        for (int y = top - Tile; y < bottom + Tile * 2; y += Tile)
+            for (int x = left - Tile; x < right + Tile * 2; x += Tile)
+                if (IsPit(0, x, y) || IsPit(1, x, y))
+                    return true;
+        return false;
+    }
+
     // Nothing is lit in the black of a pit.
     private bool IsPit(int level, float x, float y)
     {
@@ -318,6 +337,8 @@ public sealed class Shade
 
     private float SparksAt(float x, float y, Glow of)
     {
+        if (IsHollow((int)x, (int)y))
+            return 0;
         float light = 0, beam = 0;
         for (int i = 0; i < _sparks.Length; i++)
             if ((_sparks[i].Of & of) != 0)
@@ -652,7 +673,7 @@ public sealed class Shade
                 if (faces.Exists(a => Meets(a, l, t, r, b)))
                     Pixels(l, t, r, b, shade, sprite, light, by);
                 else if (lit.Exists(a => Meets(a, l, t, r, b)))
-                    Cells(l, t, r, b, shade, light, _sparks.Any(s => s.Shot > 0 && Meets((s.X - s.Reach, s.Y - s.Reach, s.X + s.Reach, s.Y + s.Reach), l, t, r, b)) ? 1 : 2);
+                    Cells(l, t, r, b, shade, light, _sparks.Any(s => s.Shot > 0 && Meets((s.X - s.Reach, s.Y - s.Reach, s.X + s.Reach, s.Y + s.Reach), l, t, r, b)) || MayBreak(l, t, r, b) ? 1 : 2);
                 else if (rest is > 0)
                     _patches.Add(new Patch(l, t, r - l, b - t, rest.Value, light));
             }
@@ -693,7 +714,7 @@ public sealed class Shade
                     ref float known = ref ground[x - left + (_lamp.X + left & 1) >> 1];
                     if (known < 0)
                         known = shade(x, y);
-                    a = known;
+                    a = IsHollow(x, y) ? shade(x, y) : known;
                 }
                 a = MathF.Round(a * Fine) / Fine;
                 if (a == run)
