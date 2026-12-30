@@ -74,6 +74,21 @@ public sealed class Doors
                 yield return side < 2 ? a * Side + x + b : (y + b) * Side + a;
     }
 
+    /// <summary>The tiles a door itself is drawn in, and those of the one the game draws with it across the middle of a room: one in the
+    /// top or left wall of a lower or right part has its other face in the part beside.</summary>
+    public static IEnumerable<int> WithTwin(int side, int place) =>
+        side is 0 or 2 && place is >= 6 and <= 8 ? Drawn(side, place).Concat(Drawn(side + 1, place - 6)) : Drawn(side, place);
+
+    /// <summary>The tiles a door itself is drawn in, in its wall.</summary>
+    public static IEnumerable<int> Drawn(int side, int place)
+    {
+        const int Wide = 4, Deep = 3, Side = 64;
+        int at = Places[side][place] / 2, first = side is 1 or 3 ? 1 : 0;
+        for (int a = first; a < first + Deep; a++)
+            for (int b = 0; b < Wide; b++)
+                yield return side < 2 ? at + a * Side + b : at + b * Side + a;
+    }
+
     /// <summary>Where a door is drawn in a zone's wall: its back and its mouth, from the line between the zones.</summary>
     public static (int Back, int Mouth) Opening(FloorMap map, Doorway way, Zone zone)
     {
@@ -552,7 +567,7 @@ public sealed class Doors
         if (unseen && !map.Rules[room].HasShutters && m.dung_flag_trapdoors_down == 0)
         {
             m.submodule_index = 0;
-            Hush.Puzzle();
+            Hush.Shutters();
             return;
         }
         if (!unseen && !_own)
@@ -563,7 +578,7 @@ public sealed class Doors
         // The doors change at step 8 and the game goes on at step 16.
         m.door_animation_step_indicator = (ushort)(m.door_animation_step_indicator < 8 ? 7 : 15);
         if (_quiet || opening)
-            Hush.Puzzle();
+            Hush.Shutters();
     }
 
     // Doors kept out of a move: the game moves a room's shutters all together, so the others are no shutters meanwhile.

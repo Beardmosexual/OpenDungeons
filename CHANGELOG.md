@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.53
+
+The HD dungeon map draws Turtle Rock's rooms whole again, with their ground, walls and doorways. Small gaps in the walls beside doorways are closed in other dungeons too, such as Hyrule Castle, Eastern Palace, Swamp Palace and Skull Woods. Walking from one room to the next no longer plays the sound of a door opening where no door moves.
+
 ## 2.0.52
 
 In dark rooms, the light of torches, fire bars and sparks no longer jumps by a pixel with every step Link takes, which made rooms full of fire look like they were shaking. Dark rooms also take far less work to draw, so they run smoother on fast screens.

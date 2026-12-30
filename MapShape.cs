@@ -14,14 +14,16 @@ public sealed class MapShape
 
     /// <param name="picture">Its picture, the tops of its walls as they are.</param>
     /// <param name="shown">The quarters that are rooms at all.</param>
-    public MapShape(uint[] picture, int shown)
+    /// <param name="doors">The tiles of its doors: dark ones look like the tops of the walls, and are of the room.</param>
+    public MapShape(uint[] picture, int shown, HashSet<int> doors)
     {
-        FindParts(Closed(Opened(Array.ConvertAll(Outside(picture), o => !o), 3), 2), shown);
+        FindParts(Closed(Opened(Array.ConvertAll(Outside(picture, doors), o => !o), 3), 2), shown);
         FindHoles(picture);
     }
 
-    // The tops of the walls, as far as they go on from whole tiles of them.
-    private static bool[] Outside(uint[] picture)
+    // The tops of the walls, as far as they go on from whole tiles of them: no farther than the tiles beside those, for the shadows in
+    // a room's walls and doorways can have the same colors (Turtle Rock).
+    private static bool[] Outside(uint[] picture, HashSet<int> doors)
     {
         bool Same(int a, int b)
         {
@@ -40,7 +42,13 @@ public sealed class MapShape
         var colors = new HashSet<uint>();
         for (int i = 0; i < Tile * Tile; i++)
             colors.Add(picture[top + i / Tile * Side + i % Tile]);
-        var like = Array.ConvertAll(picture, colors.Contains);
+        var beside = new bool[All];
+        foreach (int s in tops)
+            for (int y = Math.Max(0, s / Side - Tile); y < Math.Min(Side, s / Side + Tile * 2); y++)
+                beside.AsSpan(y * Side + Math.Max(0, s % Side - Tile), Math.Min(Side, s % Side + Tile * 2) - Math.Max(0, s % Side - Tile)).Fill(true);
+        var like = new bool[All];
+        for (int i = 0; i < All; i++)
+            like[i] = beside[i] && !doors.Contains(i / Side / Tile * Tiles + i % Side / Tile) && colors.Contains(picture[i]);
         var next = new Stack<int>();
         foreach (int s in tops)
             Flood(like, outside, s, next, null);

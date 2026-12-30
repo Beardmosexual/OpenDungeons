@@ -106,7 +106,14 @@ public sealed class MapArt
         if (_shapes.TryGetValue((room.Room, room.Quarters), out var known))
             return known;
         var picture = _sight.Of(room.Room, Everything, false, null, false, Other(room.Room, Everything));
-        return _shapes[(room.Room, room.Quarters)] = Task.Run(() => new MapShape(picture, room.Quarters));
+        const int Tiles = 64, Stairs = 4;
+        var d = Game.World.Rooms[(RoomId)room.Room].Original;
+        var doors = d.Doors.SelectMany(l => l).SelectMany(x => Doors.WithTwin((int)x.Side & 3, Math.Min(x.Position, 11)))
+            // (and the ways up and down that are holes in a wall)
+            .Concat(d.Objects.SelectMany(l => l).Where(o => (int?)o.SpecialId is >= 0x1e and <= 0x21)
+                .SelectMany(o => Enumerable.Range(0, Stairs * Stairs).Select(i => (o.Y + i / Stairs) * Tiles + o.X + i % Stairs)))
+            .ToHashSet();
+        return _shapes[(room.Room, room.Quarters)] = Task.Run(() => new MapShape(picture, room.Quarters, doors));
     }
 
     public bool Knows(MapRoom room) => _shapes.ContainsKey((room.Room, room.Quarters));
