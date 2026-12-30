@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.42
+
+The glow of a charged sword, and of its spin, stays close to the blade: blue for the Master Sword, orange for the Tempered Sword, gold for the Golden Sword.
+
 ## 2.0.41
 
 The red shots of statues and Zoras have a small, pink-red glow close around them, in place of a wide light beside them. When a mod brings the camera nearer or farther away, darkness and light stay on what they belong to. Parallel Worlds: one more kind of door that Link couldn't walk through should open now.

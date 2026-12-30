@@ -24,6 +24,8 @@ public sealed class Sparks
     private const int ArrowReach = 18, BeamReach = 32, BurstReach = Light.SparkLength / 2, SparkleReach = 14;
     // What a statue or a zora spits: a small shot that shines, no lamp.
     private const int ShotReach = 16, Shot = 0x55;
+    // What flies round with a charged sword: close to it, too.
+    private const int SpinSparkReach = 18;
     // An explosion's, a boss's many or an enemy's bomb.
     private const int BombReach = 72, SmallReach = 56;
     private const float Burst = 2;
@@ -229,7 +231,7 @@ public sealed class Sparks
                 var (sx, sy) = type == 0x2b && m.ancilla_L[i] == 0 ? ((int)(m.swordbeam_temp_x + Math.Sin(angle) * m.swordbeam_var2), (int)(m.swordbeam_temp_y - Math.Cos(angle) * m.swordbeam_var2)) : (x + 4, y + 4);
                 _effect = Effect.SwordCharge;
                 if (Mighty(m))
-                    Set(200 + i, sx, sy, Glow.Blade, level, FirstAncilla + i);
+                    Set(200 + i, sx, sy, Glow.Blade, level, FirstAncilla + i, SpinSparkReach);
             }
             else if (type == 0x3c && Sparkle(m, i, x, y) == Effect.SwordCharge && !Mighty(m))
             {
@@ -352,7 +354,7 @@ public sealed class Sparks
     // as he spins.
     private void Blade(GameMemory m)
     {
-        const int Spinning = 3, SmallReach = 10, FullReach = 40, SpinReach = 64;
+        const int Spinning = 3, SmallReach = 10, FullReach = 24, SpinReach = 30;
         bool spin = m.link_player_handler_state == Spinning, charging = Charging(m);
         _effect = Effect.SwordCharge;
         // (Turned off, the sword is as any other thing.)
