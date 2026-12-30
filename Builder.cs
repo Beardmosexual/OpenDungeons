@@ -19,7 +19,7 @@ public sealed class Builder
             foreach (int room in map.Plan.Rooms)
                 _copies[room] = map.Copy(room);
         foreach (var map in maps)
-            Join(map, map.Plan.Rooms.ToDictionary(r => r, r => Game.World.Rooms[(RoomId)r].Original));
+            Join(map, map.Plan.Rooms.ToDictionary(r => r, r => Hack.Played(Game.World.Rooms[(RoomId)r].Original)));
 
         var rooms = Game.World.Rooms;
         foreach (var entrance in Game.World.Entrances)
@@ -73,7 +73,7 @@ public sealed class Builder
     /// <summary>Makes a floor's copies again from its rooms as they are now: another mod has put other things in them.</summary>
     public void Renew(FloorMap map)
     {
-        var made = map.Plan.Rooms.ToDictionary(r => r, r => Game.World.Rooms[(RoomId)r].Definition);
+        var made = map.Plan.Rooms.ToDictionary(r => r, r => Hack.Played(Game.World.Rooms[(RoomId)r].Definition));
         foreach (var (room, d) in made)
             map.Sprites[room] = d.Sprites.ToArray();
         Fill(map, made);

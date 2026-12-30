@@ -111,7 +111,7 @@ public sealed class Exits
     }
 
     // Plain floor, water, spikes, ice, grass and the like.
-    private static bool IsFloor(byte tile) => tile is 0x00 or 0x08 or 0x09 or 0x0d or 0x0e or 0x0f or 0x22 or >= 0x3a and <= 0x3c or 0x40 or 0x4b;
+    internal static bool IsFloor(byte tile) => tile is 0x00 or 0x08 or 0x09 or 0x0d or 0x0e or 0x0f or 0x22 or >= 0x3a and <= 0x3c or 0x40 or 0x4b;
 
     // The view, both levels of it, and the places where it starts to follow him.
     public static void Move(GameMemory m, int toX, int toY)

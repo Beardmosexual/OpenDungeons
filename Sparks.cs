@@ -6,24 +6,30 @@ namespace OpenInteriors;
 [Flags]
 public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Beam = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, Red = 1024, Gold = 2048, Ether = 4096, Shot = 8192, All = 16383 }
 
-/// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches, whether it is one of a beam's many: those are one light together.</summary>
-public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false);
+/// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches, whether it is one of a beam's many: those are one light together, which shot's it is with the balls behind it (0: no shot's): those run into each other.</summary>
+public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false, int Shot = 0);
 
 /// <summary>The fire and the magic in the air, each with a small light around it that comes up and goes out in a few frames.</summary>
 public sealed class Sparks
 {
     /// <summary>The most at once: the nearest to the middle of the picture.</summary>
-    public const int Most = 24;
+    public const int Most = 32;
     // Two of one kind closer than this are one light: a stream of flames.
     private const int Close = 18;
     private const float In = 1 / 4f, Out = 1 / 8f;
     // The game's objects as its motion smoothing numbers them.
-    private const int FirstSprite = 1, FirstAncilla = 17, Slots = 16, Weapons = 10, Trails = 30, SnakeTail = 1;
+    private const int FirstSprite = 1, FirstAncilla = 17, Slots = 16, Weapons = 10, Trails = 30, SnakeTail = 1, ShotTail = 8;
 
     // A silver arrow's glow, and the light where it hits.
     private const int ArrowReach = 18, BeamReach = 32, BurstReach = Light.SparkLength / 2, SparkleReach = 14;
     // What a statue or a zora spits: a small shot that shines, no lamp.
     private const int ShotReach = 16, Shot = 0x55;
+    private const double BallX = 2.5, BallY = 2.75;
+    // The balls it leaves behind, smaller and smaller until they are gone.
+    private const int TailLasts = 11;
+    private const float LeastReach = 8;
+    // Whose each is: the shot's slot from 1, its light's color, its level.
+    private readonly (int Shot, Glow Of, int Level)[] _tails = new (int, Glow, int)[Trails];
     // What flies round with a charged sword: close to it, too.
     private const int SpinSparkReach = 18;
     // An explosion's, a boss's many or an enemy's bomb.
@@ -190,7 +196,12 @@ public sealed class Sparks
             {
                 _effect = EffectOf(type, glow);
                 if (type == Shot)
-                    Set(s.Slot, s.X + 4, s.Y + 4 - s.Z, glow, s.Floor, thing, ShotReach);
+                {
+                    // Its ball is drawn before it flies on: where it was a frame ago. The ball is a little up and left in its picture.
+                    int x = s.X + (int)Math.Round(BallX - s.VelocityX / 16.0), y = s.Y + (int)Math.Round(BallY - s.VelocityY / 16.0);
+                    Set(s.Slot, x, y - s.Z, glow, s.Floor, thing, ShotReach);
+                    _lit[s.Slot] = _lit[s.Slot] with { Shot = s.Slot + 1 };
+                }
                 else
                     Set(s.Slot, s.X + 8, s.Y + 8 - s.Z, glow, s.Floor, thing);
             }
@@ -261,7 +272,10 @@ public sealed class Sparks
         }
         Blade(m);
         for (int i = 0; i < Trails; i++)
+        {
             Trail(m, i);
+            Tail(m, i);
+        }
         for (int i = 0; i < Trails; i++)
             if (OfTrail(m.Get_garnish_type(i)) is not 0 and var glow)
             {
@@ -294,6 +308,27 @@ public sealed class Sparks
             int at = m.sprite_graphics[s.Slot] * Places + (m.sprite_subtype2[s.Slot] - 1 - back & Places - 1);
             Set(600 + s.Slot * 4 + back / Every, (m.Get_beamos_x_lo(at) | m.beamos_x_hi[at] << 8) + 4, (m.Get_beamos_y_lo(at) | m.beamos_y_hi[at] << 8) + 4, Glow.Fire, s.Floor, -1, BeamReach, true);
         }
+    }
+
+    // A ball behind a shot: as bright as the one in front, and the smaller it is the less far its light goes.
+    private void Tail(GameMemory m, int i)
+    {
+        int left = m.Get_garnish_countdown(i), from = m.Get_garnish_sprite(i);
+        if (m.Get_garnish_type(i) != ShotTail || left > TailLasts)
+        {
+            _tails[i] = default;
+            return;
+        }
+        // (The shot can be gone before them. A new one takes the place of an old one's at its largest.)
+        if ((_tails[i].Shot == 0 || left >= TailLasts - 1) && _lit.TryGetValue(from, out var front) && front.Shot != 0)
+            _tails[i] = (front.Shot, front.Of, front.Level);
+        if (_tails[i] is not { Shot: > 0 } of)
+            return;
+        _effect = Effect.EnemyFire;
+        int x = m.Get_garnish_x_lo(i) | m.Get_garnish_x_hi(i) << 8, y = (m.Get_garnish_y_lo(i) | m.Get_garnish_y_hi(i) << 8) - 16;
+        int reach = (int)Math.Round(LeastReach + (ShotReach - LeastReach) * left / TailLasts);
+        Flash(300 + i, x + (int)Math.Round(BallX), y + (int)Math.Round(BallY), of.Of, 1, reach, of.Level, -1);
+        _lit[300 + i] = _lit[300 + i] with { Shot = of.Shot };
     }
 
     // What an eye's laser and Blind's leave behind them for a moment is the beam: a light for every few pieces of it.
@@ -449,14 +484,14 @@ public sealed class Sparks
         // (Indoors the game goes from room to room by the colors: on a black picture nothing shines.)
         float fade = Game.Memory.player_is_indoors != 0 ? Below.Fade : 1;
         var seen = new List<Spark>();
-        foreach (var (key, s) in _lit.OrderBy(p => p.Value.Much <= 0).ThenBy(p => p.Value.Reach < Light.SparkLength / 2).ThenBy(p => Math.Abs(p.Value.X - midX) + Math.Abs(p.Value.Y - midY)).ThenBy(p => p.Key))
+        foreach (var (key, s) in _lit.OrderBy(p => p.Value.Much <= 0).ThenBy(p => p.Value.Reach < Light.SparkLength / 2).ThenBy(p => p.Value.Shot > 0 && p.Value.Thing < 0).ThenBy(p => Math.Abs(p.Value.X - midX) + Math.Abs(p.Value.Y - midY)).ThenBy(p => p.Key))
         {
             if (seen.Count == Most)
                 break;
             if (s.X < view.X - s.Reach || s.Y < view.Y - s.Reach || s.X > view.X + view.Width + s.Reach || s.Y > view.Y + view.Height + s.Reach)
                 continue;
-            var at = s with { X = s.X - originX, Y = s.Y - originY, Much = s.Much * fade * Light.Flicker(_beat * 2 + key * 7) };
-            if (matters(at.X, at.Y) && !seen.Exists(o => o.Of == at.Of && o.Reach >= at.Reach && o.Much >= at.Much * 0.7f && Math.Abs(o.X - at.X) + Math.Abs(o.Y - at.Y) < Close))
+            var at = s with { X = s.X - originX, Y = s.Y - originY, Much = s.Much * fade * Light.Flicker(_beat * 2 + (s.Shot > 0 ? s.Shot : key) * 7) };
+            if (matters(at.X, at.Y) && (s.Shot > 0 || !seen.Exists(o => o.Of == at.Of && o.Reach >= at.Reach && o.Much >= at.Much * 0.7f && Math.Abs(o.X - at.X) + Math.Abs(o.Y - at.Y) < Close)))
                 seen.Add(at);
         }
         return seen.ToArray();

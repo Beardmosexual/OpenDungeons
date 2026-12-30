@@ -11,7 +11,7 @@ public sealed class OpenInteriorsMod : Mod
 
     public override string Id => "OpenDungeons";
     public override string Name => Options.Title;
-    public override Version Version => new(2, 0, 42);
+    public override Version Version => new(2, 0, 43);
     public override string Author => "Beardmo";
     public override string Description =>
         "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +
@@ -34,12 +34,15 @@ public sealed class OpenInteriorsMod : Mod
     public override void Load(ModContext context)
     {
         var options = new Options(context.Settings);
-        var maps = !options.Joined ? new() : Floors.Find(r => Game.World.Rooms[(RoomId)r].Original)
-            .Select(p => new FloorMap(p, r => Game.World.Rooms[(RoomId)r].Original)).ToList();
+        var maps = !options.Joined ? new() : Floors.Find(r => Hack.Played(Game.World.Rooms[(RoomId)r].Original))
+            .Select(p => new FloorMap(p, r => Hack.Played(Game.World.Rooms[(RoomId)r].Original))).ToList();
         Floors.MakeSets();
         var builder = new Builder(maps);
         var ways = new Ways(builder, maps);
         context.Log($"{maps.Sum(m => m.Plan.Rooms.Length)} rooms joined into {maps.Count}");
+        if (options.Joined)
+            foreach (string line in Floors.Apart(maps, r => Game.World.Rooms[(RoomId)r].Original))
+                context.Log(line);
         var shade = new Shade(options);
         var tops = new Tops();
         var hand = new InHand(options);

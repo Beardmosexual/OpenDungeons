@@ -31,8 +31,21 @@ public static class Floors
     /// <summary>A floor that goes on over the edge of a room with no door there: which side (1 down, 3 right), from and to which of its tiles.</summary>
     public readonly record struct Gap(int Room, int Side, int From, int To);
 
-    /// <summary>None are known of a hack's rooms.</summary>
-    public static Gap[] Gaps => Hack.On ? Array.Empty<Gap>() : GamesGaps;
+    /// <summary>Those of the game are known; a hack's are found in its own rooms.</summary>
+    public static Gap[] Gaps => Hack.On ? s_found ??= Openings.Find() : GamesGaps;
+
+    private static Gap[] s_found;
+
+    /// <summary>The openings found between rooms that could not be joined, and what is not alike in them.</summary>
+    public static IEnumerable<string> Apart(IReadOnlyCollection<FloorMap> maps, Func<int, RoomDefinition> room) =>
+        from gap in Hack.On ? Gaps : Array.Empty<Gap>()
+        let past = gap.Room + (gap.Side == 1 ? 16 : 1)
+        where !maps.Any(m => m.Plan.Rooms.Contains(gap.Room) && m.Plan.Rooms.Contains(past))
+        let a = room(gap.Room)
+        let b = room(past)
+        select $"opening {gap.Room:x} to {past:x}, tiles {gap.From} to {gap.To}, not joined: colors {a.Palette} {b.Palette}, tiles {a.TileSet} {b.TileSet}, "
+            + $"enemies {a.SpriteGraphics} {b.SpriteGraphics}, levels {a.Background} {b.Background}, {a.Collision} {b.Collision}, {a.Effect} {b.Effect}, plain {IsPlain(a)} {IsPlain(b)}, "
+            + $"apart {StaysApart(gap.Room, a)} {StaysApart(past, b)}";
 
     private static readonly Gap[] GamesGaps =
     {
@@ -214,8 +227,9 @@ public static class Floors
     }
 
     // Joined rooms are drawn with one set of colours, tiles and sprites.
+    // (A hack's are joined whatever enemies they have: which of its sets can be one is not known, and Wardrobe gives each its pictures.)
     private static bool LooksLike(RoomDefinition a, RoomDefinition b) =>
-        a.Palette == b.Palette && a.TileSet == b.TileSet && Shared(new[] { a.SpriteGraphics, b.SpriteGraphics }.Select(g => (int)g)) >= 0;
+        a.Palette == b.Palette && a.TileSet == b.TileSet && (Hack.On || Shared(new[] { a.SpriteGraphics, b.SpriteGraphics }.Select(g => (int)g)) >= 0);
 
     // Whether two rooms' levels can be shown one way. What is under a floor can be, where water is seen through one.
     private static bool ShowsLike(RoomDefinition a, RoomDefinition b)

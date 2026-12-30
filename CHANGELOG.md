@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.43
+
+Statues' and Zoras' fireballs glow along their whole trail: every ball has its own light, smaller for smaller balls. Within one fireball the lights run into each other, and where two fireballs meet they add up. The light sits right on the front ball now. Parallel Worlds: rooms next to each other join at open passages without a door too, so Link walks through without the screen sliding. He no longer gets stuck in the room with Agahnim's altar, and a few doors no longer want a key or a bomb that the hack itself doesn't ask for.
+
 ## 2.0.42
 
 The glow of a charged sword, and of its spin, stays close to the blade: blue for the Master Sword, orange for the Tempered Sword, gold for the Golden Sword.
