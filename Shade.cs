@@ -23,15 +23,19 @@ public sealed class Shade
     {
         Glow.Fire => (92, 48, 14),
         Glow.Ice => (22, 54, 92),
-        Glow.Magic => (64, 32, 92),
+        Glow.Beam => (36, 66, 116),
         Glow.Bolt => (76, 84, 92),
-        Glow.Fairy => (84, 58, 74),
+        Glow.Ether => (124, 152, 186),
+        Glow.Fairy => (116, 50, 84),
         Glow.Blast => (112, 82, 40),
-        Glow.Blade => (44, 72, 108),
+        // (Of the sword he holds: tempered, golden, or the Master Sword.)
+        Glow.Blade => Game.Memory.link_sword_type switch { 3 => (108, 48, 20), 4 => (100, 82, 30), _ => (44, 72, 108) },
         Glow.Star => (26, 44, 112),
+        Glow.Red => (112, 16, 16),
+        Glow.Gold => (96, 74, 18),
         _ => (66, 46, 18),
     };
-    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Magic, Glow.Bolt, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star };
+    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Beam, Glow.Bolt, Glow.Ether, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star, Glow.Red, Glow.Gold };
     // How much of that there is left in the full dark, where they make things seen as well.
     private const float InDark = 0.45f;
     // A black tile, on a grid fixed on the floor: the game's motion smoothing takes two of one picture less than 33 pixels
@@ -149,7 +153,7 @@ public sealed class Shade
     /// After a game frame, off the joined floors: places are the world's. <paramref name="rooms"/>: those whose walls' tops show;
     /// <paramref name="dusk"/>: how bright a room is that the game keeps dark and lights by the lamp itself, 0 anywhere else.
     /// </summary>
-    public void DrawPlain(Tops tops, (int Room, int X, int Y)? here, List<(int Room, int X, int Y)> rooms, float dusk, Func<int, float, float, byte> at, int changes, Body[] bodies, Lamp lamp, Spark[] sparks, Func<int, int, int> over, (int X, int Y)[] torches)
+    public void DrawPlain(Tops tops, (int Room, int X, int Y)? here, List<(int Room, int X, int Y)> rooms, float dusk, Func<int, float, float, byte> at, int changes, bool pegs, Body[] bodies, Lamp lamp, Spark[] sparks, Func<int, int, int> over, (int X, int Y)[] torches)
     {
         (_map, _ox, _oy, _still, _over) = (null, 0, 0, lamp, over);
         (_on, _new) = (true, true);
@@ -157,7 +161,7 @@ public sealed class Shade
         (_lamp, _tops, _topDark, _plain, _rooms, _dusk) = (lamp, tops, _options.Darkness / 100f, here, rooms, dusk);
         Stand(bodies);
         _flying = sparks;
-        StandIn(at, changes * 2 + (Solids.Block ? 1 : 0), torches);
+        StandIn(at, changes * 4 + Solids.State(pegs), torches);
         _flames.Look(sparks, bodies, 0, 0);
         _link = sparks.Length > 0 ? Figure.OfLink() : null;
         // Where the game keeps it dark and does the lighting, it is told of them.
@@ -180,6 +184,7 @@ public sealed class Shade
     // What stands in the way of light, as the player has it. Each is lit by itself, on the side the light is on.
     private void Stand(Body[] bodies)
     {
+        Solids.Beat();
         (Solids.Block, _living) = (_options.SolidBlocks, _options.LivingBlocks);
         _standing = _bodies = Array.FindAll(bodies, b => b.Living ? _living : Solids.Block);
     }
@@ -314,7 +319,7 @@ public sealed class Shade
         for (int i = 0; i < _sparks.Length; i++)
             if ((_sparks[i].Of & of) != 0)
             {
-                float one = Math.Min(1, SparkAt(i, x, y)) * _sparks[i].Share(of, x, y);
+                float one = Math.Min(1, SparkAt(i, x, y));
                 (light, beam) = _sparks[i].Bead ? (light, Math.Max(beam, one)) : (Light.Add(light, one), beam);
             }
         return Light.Add(light, beam);
@@ -372,7 +377,7 @@ public sealed class Shade
                     int index = i;
                     foreach (var of in Colors)
                         if ((_sparks[i].Of & of) != 0)
-                            Shine(b, face, _sparks[i].X, _sparks[i].Y, x => Reaching(index, x, b.Y, b.Slot) * _sparks[index].Share(of, x, b.Y), of);
+                            Shine(b, face, _sparks[i].X, _sparks[i].Y, x => Reaching(index, x, b.Y, b.Slot), of);
                 }
             int zone = _map?.ZoneAt((int)b.X, (int)b.Y) ?? -1;
             if (zone < 0 || _dark[zone] <= 0)

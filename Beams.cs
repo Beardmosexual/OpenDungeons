@@ -24,6 +24,7 @@ public sealed class Beams
     // What is in the way in a room, by its tile behaviors: known once the game has had it as the current room.
     private readonly Dictionary<int, byte[]> _solid = new();
     private readonly Dictionary<int, int> _changes = new();
+    private readonly HashSet<int> _pegs = new();
     private readonly Dictionary<(int Way, int Zone), Beam> _beams = new();
 
     public Beams(FloorMap map) => _map = map;
@@ -73,11 +74,15 @@ public sealed class Beams
     private void Know(int room, byte[] solid)
     {
         _solid[room] = solid;
+        if (Solids.HasPegs(solid))
+            _pegs.Add(room);
+        else
+            _pegs.Remove(room);
         _changes[room] = _changes.GetValueOrDefault(room) + 1;
     }
 
     /// <summary>A number that changes with what is known.</summary>
-    public int Changes => _changes.Values.Sum() * 2 + (Solids.Block ? 1 : 0);
+    public int Changes => _changes.Values.Sum() * 4 + Solids.State(_pegs.Count > 0);
 
     /// <summary>What is in the way at a point of the floor. A room not known stops nothing.</summary>
     public byte At(int level, float x, float y) => Solids.Plain(WithLevels(level, x, y));
@@ -172,7 +177,7 @@ public sealed class Beams
 
     private Beam Of(int index, int zone)
     {
-        int change = _changes.GetValueOrDefault(_map.Zones[zone].Room) * 2 + (Solids.Block ? 1 : 0);
+        int change = _changes.GetValueOrDefault(_map.Zones[zone].Room) * 4 + Solids.State(_pegs.Contains(_map.Zones[zone].Room));
         if (!_beams.TryGetValue((index, zone), out var beam))
             _beams[(index, zone)] = beam = new Beam();
         if (beam.Seen != change)

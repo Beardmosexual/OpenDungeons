@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.39
+
+Lights have the color of what they come from. Antifairies light the room red, as do the fireballs of Medusas and Zoras and the sparks that run along walls; a wizzrobe's beam and the sword beam blue; fairies pink; the ball of Agahnim's that can be struck back, Mothula's rings and both Canes orange; the red boomerang red; the magic powder white; a charged sword the color of its blade. These give light now too: rings of antifairies, baris and buzzblobs while they shock, the fire Zazaks spit, the beam that turns Link into a rabbit, a Poe's lantern, the barrier at the Castle Tower, Zirros' bombs, the Mad Batter's bolts and Ganon's fire bats. The Ether medallion is brighter. Hammer pegs block light only while their bobbing head is out.
+
 ## 2.0.38
 
 Laser beams light up what's around them along their whole length, from eyes, statues and Blind. The sparks that run along walls glow too, orange and blue like themselves, and throw no shadow any more. Hammer pegs and the blocks of the crystal switches block light only with the part that stands up, and only while they are up. Light on a lower floor is seen through a grating above it.

@@ -57,7 +57,7 @@ public sealed class Outside
             ? Bodies.Seen(0, 0, s => s.NotAnEnemy && s.PlacementIndex < 0 && s.Kind == ActorKind.Enemy, (x, y) => lit && Near(x, y, lamp.X, lamp.Y, Light.LampLength) || sparks.Any(s => Near(x, y, s.X, s.Y, s.Reach)))
             : Array.Empty<Body>();
         _shade.DrawPlain(_tops, inside ? (_room, (_room & 15) * Side * Tile, (_room >> 4) * Side * Tile) : null, Rooms(_options.DarkTops && inside && !dark), dark ? Light.Dusk(torches) : 0,
-                         At, _changes, bodies, lamp, sparks, inside ? null : Over, dark ? Torches(m) : Array.Empty<(int, int)>());
+                         At, _changes, _pegs, bodies, lamp, sparks, inside ? null : Over, dark ? Torches(m) : Array.Empty<(int, int)>());
     }
 
     // The flames of the room that always burn, and the torches lit now: their middles.
@@ -163,11 +163,13 @@ public sealed class Outside
         if (now.AsSpan().SequenceEqual(_kinds.AsSpan(0, now.Length)) && _changes != 0 && _at == (_left, _top))
             return;
         now.CopyTo(_kinds, 0);
+        _pegs = levels == 2 && Solids.HasPegs(now);
         _at = (_left, _top);
         _changes++;
     }
 
     private (int, int) _at;
+    private bool _pegs;
 
     private byte At(int level, float x, float y)
     {

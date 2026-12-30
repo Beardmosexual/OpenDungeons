@@ -1,3 +1,5 @@
+using Triforge.Api;
+
 namespace OpenInteriors;
 
 /// <summary>What light does at a tile.</summary>
@@ -16,12 +18,27 @@ public static class Solids
     public const byte Raised = 8;
     /// <summary>The black of a pit: free, and nothing there to be lit.</summary>
     public const byte Pit = 12;
+    /// <summary>The same as <see cref="Raised"/> for a hammer's peg, whose head goes up and down: while that is down nothing stands up.</summary>
+    public const byte Peg = 16;
+    /// <summary>The heads of the pegs are down, in the picture the game shows of them now.</summary>
+    public static bool PegsDown { get; private set; }
+    /// <summary>Once a frame, before light is asked for.</summary>
+    public static void Beat()
+    {
+        const int First = 0xa680, Picture = 0x400, Down = 2;
+        PegsDown = (Game.Memory.animated_tile_data_src - First) / Picture == Down;
+    }
+    /// <summary>A number that changes with what holds for all tiles. <paramref name="pegs"/>: there are pegs among them.</summary>
+    public static int State(bool pegs) => (Block ? 1 : 0) + (pegs && PegsDown ? 2 : 0);
+    public static bool HasPegs(byte[] kinds) => Array.Exists(kinds, k => k >= Peg);
     /// <summary>What such a tile is at a place in it: its middle is <see cref="Raised"/>.</summary>
     public static byte Within(byte kind, int x, int y)
     {
         const int Left = 3, Right = 13, Bottom = 13;
         if (kind is < Raised or Pit)
             return kind;
+        if (kind >= Peg && PegsDown)
+            return Free;
         (x, y) = ((x & 7) + (kind & 1) * 8, (y & 7) + (kind & 2) * 4);
         return x is >= Left and < Right && y < Bottom ? Raised : Free;
     }
@@ -88,14 +105,15 @@ public static class Solids
     /// <summary>Indoors, after <see cref="Sort"/>: finds the pegs and blocks that are up. <paramref name="tile"/>: a tile as it is drawn.</summary>
     public static void FindRaised(Span<byte> kinds, int side, Func<int, ushort> tile)
     {
-        const int Number = 0x3ff, Flipped = 0x4000, Peg = 0x1cd, Blue = 0x1d0, Red = 0x1d4;
+        const int Number = 0x3ff, Flipped = 0x4000, Head = 0x1cd, Blue = 0x1d0, Red = 0x1d4;
         for (int i = 0; i < kinds.Length - side - 1; i++)
         {
             if (kinds[i] != Low || kinds[i + 1] != Low || kinds[i + side] != Low || kinds[i + side + 1] != Low)
                 continue;
             int word = tile(i), number = word & Number;
-            if (number is Blue or Red || number == Peg && (word & Flipped) == 0)
-                (kinds[i], kinds[i + 1], kinds[i + side], kinds[i + side + 1]) = (Raised, Raised + 1, Raised + 2, Raised + 3);
+            byte first = number is Blue or Red ? Raised : number == Head && (word & Flipped) == 0 ? Peg : Free;
+            if (first != Free)
+                (kinds[i], kinds[i + 1], kinds[i + side], kinds[i + side + 1]) = (first, (byte)(first + 1), (byte)(first + 2), (byte)(first + 3));
         }
     }
 

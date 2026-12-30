@@ -4,22 +4,10 @@ namespace OpenInteriors;
 
 /// <summary>What a light on something comes from. All but the first two are attacks, by their color.</summary>
 [Flags]
-public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Magic = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, All = 1023 }
+public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Beam = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, Red = 1024, Gold = 2048, Ether = 4096, All = 8191 }
 
 /// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches, whether it is one of a beam's many: those are one light together.</summary>
-public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false)
-{
-    /// <summary>How much of it is of a color at a place. A fire that is a star too is drawn in the two colors by turns, too fast
-    /// for a light: its own has both at once, the fire's by it and the star's around that.</summary>
-    public float Share(Glow of, float x, float y)
-    {
-        const float Inner = 0.15f, Outer = 0.65f, Strong = 1.4f;
-        if (Of != (Glow.Fire | Glow.Star) || (of & Of) == Of)
-            return 1;
-        float star = Math.Clamp((MathF.Sqrt((x - X) * (x - X) + (y - Y) * (y - Y)) / Reach - Inner) / (Outer - Inner), 0, 1);
-        return of == Glow.Star ? star * Strong : 1 - star;
-    }
-}
+public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false);
 
 /// <summary>The fire and the magic in the air, each with a small light around it that comes up and goes out in a few frames.</summary>
 public sealed class Sparks
@@ -56,24 +44,46 @@ public sealed class Sparks
     /// <summary>The light a sprite gives, none for most. Those that do cast no shadow.</summary>
     public static Glow Of(Sprite s) => (int)s.GameType switch
     {
-        0x55 => s.Invincible ? Glow.Fire : 0,                            // a fireball, or the zora itself
+        0x55 => s.Invincible ? Colored(s, Glow.Red) : 0,                 // a fireball, or the zora itself
         0x70 or 0x7e or 0x7f or 0x80 or 0x87 => Glow.Fire,               // the Helmasaur King's, fire bars, fire snakes, a kodongo's
-        0x5b or 0x5c => Glow.Fire | Glow.Star,                                // what runs along the walls: orange and blue by turns
+        0x5b or 0x5c => Glow.Red,                                        // what runs along the walls: red and blue by turns, too fast for a light
         0xce => s.VarA >= 0x80 ? Glow.Fire : 0,                          // Blind's laser, or Blind
         0x61 => s.VarC != 0 ? Glow.Fire : 0,                             // a beamos' laser, or the beamos
         >= 0x95 and <= 0x98 => s.VarA != 0 ? Glow.Fire : 0,              // an eye's laser, or the eye
-        0x9b => s.VarC != 0 ? Glow.Magic : 0,                            // a wizzrobe's beam, or the wizzrobe
-        0x7b or 0x89 or 0x15 or 0x77 => Glow.Magic,                      // Agahnim's, Mothula's, antifairies
+        0xa5 or 0xa6 => s.VarB != 0 ? Glow.Fire : 0,                     // what a zazak spits, or the zazak
+        0xc9 => Game.Memory.Get_sprite_anim_clock(s.Slot) is >= 3 and <= 5 ? Glow.Fire : 0,   // Ganon's bats of fire, or a tektite
+        0x9b => s.VarC != 0 ? Glow.Beam : 0,                             // a wizzrobe's beam, or the wizzrobe
+        0x7b => s.VarB != 0 ? Glow.Star : Glow.Fire,                     // Agahnim's: the one that parts, the one that can be struck back
+        0x89 => Colored(s, Glow.Fire),                                   // Mothula's
+        0x15 or 0x77 or 0x82 => Glow.Red,                                // antifairies, alone and in a ring
+        0xd1 => s.AiState != 0 && Game.Memory.player_is_indoors != 0 ? Glow.Gold : 0,   // what turns Link into a rabbit, once it flies
+        0x23 => Shocks(s) ? Glow.Gold : 0,                              // a bari while it can shock
+        0x24 => Shocks(s) ? Glow.Bolt : 0,
+        0x0d => s.Timer2 != 0 ? Glow.Bolt : 0,                           // a buzzblob as it does
+        0x40 => s.Frame != 4 ? Glow.Gold : 0,                            // the castle tower's barrier
+        0x3a => Game.Memory.Get_sprite_head_dir(s.Slot) != 0 ? Glow.Bolt : 0,   // the Mad Batter's bolts, or the bat
         0xe3 or 0xc8 => Glow.Fairy,                                      // fairies, the great one
         0xbf => Glow.Bolt,
         _ => 0,
     };
 
+    private static bool Shocks(Sprite s) => s.AiState == 1 && s.Timer != 0;
+
+    // By the colors the game draws it with: one kind of shot is of several.
+    private static Glow Colored(Sprite s, Glow otherwise) => (s.OamFlags >> 1 & 7) switch
+    {
+        1 => Glow.Fire,
+        2 => Glow.Star,
+        3 => Glow.Red,
+        _ => otherwise,
+    };
+
     private static Effect EffectOf(int type, Glow glow) => type switch
     {
-        0x15 or 0x77 => Effect.Antifairies,
+        0x15 or 0x77 or 0x82 => Effect.Antifairies,
         0xe3 or 0xc8 => Effect.Fairies,
-        _ => glow == Glow.Fire ? Effect.EnemyFire : Effect.EnemyMagic,
+        0x7b or 0x89 or 0x9b => Effect.EnemyMagic,
+        _ => glow is Glow.Fire or Glow.Red || type is 0x55 or 0x5b or 0x5c ? Effect.EnemyFire : Effect.EnemyMagic,
     };
 
     private static Effect EffectOfWeapon(int type) => type switch
@@ -93,8 +103,11 @@ public sealed class Sparks
     {
         0x02 or 0x2f or 0x32 or 0x34 => Glow.Fire,                       // the fire rod's, the lamp's flame, a blast's fires
         0x0b or 0x11 => Glow.Ice,
-        0x0c or 0x04 or 0x13 => Glow.Ice,                                        // the sword's beam, where it hits, the ice rod's sparkles
-        0x01 or 0x1a or 0x30 or 0x31 => Glow.Magic,                      // Somaria's, the powder, Byrna's
+        0x13 => Glow.Ice,                                                // the ice rod's sparkles
+        0x0c or 0x04 => Glow.Beam,                                       // the sword's beam, where it hits
+        0x30 or 0x31 => Glow.Fire,                                       // Byrna's
+        0x01 => Glow.Fire,                                               // Somaria's
+        0x1a => Glow.Bolt,                                               // the powder, of all colors
         0x3c => Glow.Bolt,                                               // a silver arrow's sparkles
         _ => 0,
     };
@@ -145,6 +158,19 @@ public sealed class Sparks
                 Blast(s.Slot, s.X + 8, s.Y + 8, 1 - s.Timer2 / 32f, SmallReach, s.Floor, thing);
             else if (s.State is not (SpriteState.Active or SpriteState.Carried or SpriteState.Stunned))
                 continue;
+            else if (type == Zirro && s.VarA != 0)   // what it drops, once it bursts
+            {
+                if (s.AiState == 1)
+                    Blast(s.Slot, s.X + 8, s.Y + 8, 1 - s.Timer / 19f, SmallReach, s.Floor, thing);
+            }
+            else if (type == Poe)   // the lantern in its hand
+            {
+                const int Lantern = 13, Right = 9, Left = -1;
+                Set(s.Slot, s.X + (Game.Memory.Get_sprite_D(s.Slot) == 0 ? Right : Left) + 4, s.Y + Lantern - s.Z, Glow.Gold, s.Floor, thing, BeamReach);
+            }
+            else if (type == Barrier && Of(s) != 0)
+                for (int part = -1; part <= 1; part++)
+                    Set(700 + s.Slot * 3 + part + 1, s.X + 8 + part * BarrierWide, s.Y + 8, Glow.Gold, s.Floor, thing, reach: Light.SparkLength, bead: true);
             else if (type is 0x7e or 0x7f)
             {
                 // A bar's four balls, around its middle.
@@ -188,7 +214,7 @@ public sealed class Sparks
             else if (type == 0x05 && m.link_item_boomerang >= 2)   // the magic one, not the plain one
             {
                 _effect = Effect.Boomerang;
-                Set(200 + i, x + 8, y + 8, Glow.Magic, level, FirstAncilla + i);
+                Set(200 + i, x + 8, y + 8, Glow.Red, level, FirstAncilla + i);
             }
             else if (type is 0x2a or 0x2b)
             {
@@ -203,12 +229,18 @@ public sealed class Sparks
             else if (type == 0x3c && Sparkle(m, i, x, y) == Effect.SwordCharge && !Mighty(m))
             {
             }
+            else if (type == 0x30 && m.ancilla_item_to_link[i] == 0)
+            {
+                // Byrna's, not there yet.
+            }
             else if (OfWeapon(type) is not 0 and var glow)
             {
                 // The sword's beam turns around its place; where Somaria's hits is of its color.
                 _effect = type == 0x04 && _from.TryGetValue(200 + i, out var before) ? before : type == 0x3c ? _sparkles[i].Value : EffectOfWeapon(type);
-                int middle = type == 0x0c ? 0 : type is 0x04 or 0x3c ? 4 : 8;
-                Set(200 + i, x + middle, y + middle, type == 0x04 && _lit.TryGetValue(200 + i, out var was) ? was.Of : glow, level, FirstAncilla + i, type is 0x13 or 0x3c ? SparkleReach : Light.SparkLength);
+                int middle = type is 0x0c or 0x30 ? 0 : type is 0x04 or 0x3c or 0x31 ? 4 : 8;
+                // (The powder's cloud is drawn up and left of its place.)
+                var (mx, my) = type == 0x1a ? (-2, -9) : (middle, middle);
+                Set(200 + i, x + mx, y + my, type == 0x04 && _lit.TryGetValue(200 + i, out var was) ? was.Of : glow, level, FirstAncilla + i, type is 0x13 or 0x3c ? SparkleReach : Light.SparkLength);
             }
             bool arrow = type == 0x09 && m.link_item_bow >= 3, across = (m.ancilla_dir[i] & 2) != 0;
             _effect = Effect.SilverArrows;
@@ -242,7 +274,7 @@ public sealed class Sparks
         }
     }
 
-    private const int Statue = 0x61;
+    private const int Statue = 0x61, Zirro = 0xa8, Poe = 0x19, Barrier = 0x40, BarrierWide = 28;
 
     // A statue's laser: the game keeps the last places it was at, and draws it at all of them.
     private void StatueBeam(GameMemory m, Sprite s)
@@ -338,7 +370,7 @@ public sealed class Sparks
     // The Ether spell: the lightning comes down on Link, is a great orb there, and that parts into eight that fly around him and off.
     private void Ether(GameMemory m, int slot, int level)
     {
-        const int Down = 0, Orb = 1, Segment = 16, Balls = 8, Turn = 64, StrikeReach = 60;
+        const int Down = 0, Orb = 1, Segment = 16, Balls = 8, StrikeReach = 60;
         _effect = Effect.Ether;
         int step = m.ancilla_step[slot], left = (sbyte)m.ancilla_arr25[slot];
         if (step is Down or Orb)
@@ -346,15 +378,16 @@ public sealed class Sparks
             int x = (m.ancilla_x_lo[slot] | m.ancilla_x_hi[slot] << 8) + 8, y = (short)(m.ancilla_y_lo[slot] | m.ancilla_y_hi[slot] << 8) + 8;
             // (A light for every two pieces of it.)
             for (int i = 0; i <= left; i += 2)
-                Rise(460 + i, x, y - i * Segment, Glow.Bolt, 1.5f, StrikeReach, level, -1);
+                Rise(460 + i, x, y - i * Segment, Glow.Ether, 1.8f, StrikeReach, level, -1);
             if (step == Orb)
-                Rise(480, m.ether_x + 8, m.ether_y + 15, Glow.Bolt, 2, BombReach, level, -1);
+                Rise(480, m.ether_x + 8, m.ether_y + 15, Glow.Ether, 2.4f, BombReach, level, -1);
             return;
         }
         for (int i = 0; i < Balls; i++)
         {
-            double angle = m.ether_arr1[i] * 2 * Math.PI / Turn;
-            Rise(490 + i, m.ether_x2 + (int)Math.Round(Math.Sin(angle) * m.ether_var2), m.ether_y3 - (int)Math.Round(Math.Cos(angle) * m.ether_var2), Glow.Bolt, 1.2f, Light.SparkLength, level, -1);
+            // (All alike and evenly round him: their light stays in place as they fly, or the floor beneath would flicker.)
+            double angle = i * 2 * Math.PI / Balls;
+            Rise(490 + i, m.ether_x2 + (int)Math.Round(Math.Sin(angle) * m.ether_var2), m.ether_y3 - (int)Math.Round(Math.Cos(angle) * m.ether_var2), Glow.Ether, 1.8f, StrikeReach, level, -1);
         }
     }
 

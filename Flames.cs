@@ -50,6 +50,7 @@ public sealed class Flames
                 continue;
             int px = m.Byte(at) | (big & 1) << 8, size = (big & 2) != 0 ? 16 : 8, best = -1, near = int.MaxValue, dx = 0, dy = 0;
             bool explosion = false;
+            const int Between = 28;   // (Ether's balls fly from one of their lights to the next.)
             for (int i = 0; i < sparks.Length; i++)
             {
                 // The game's 9 bits of a place go round: the way to the light is the short one.
@@ -59,8 +60,8 @@ public sealed class Flames
                 bool blade = Blade.Contains(tile);
                 if (blade && sparks[i].Of != Glow.Blade)
                     continue;
-                bool part = blade || (sparks[i].Of & (Glow.Blast | Glow.Fire | Glow.Bolt)) != 0 && Explosions.Contains(tile);
-                if (sparks[i].Here && far < near && far < (part ? Math.Max(36, sparks[i].Reach * 2 / 3) : Math.Max(18, sparks[i].Reach / 3)))
+                bool part = blade || (sparks[i].Of & (Glow.Blast | Glow.Fire | Glow.Bolt | Glow.Ether)) != 0 && Explosions.Contains(tile);
+                if (sparks[i].Here && far < near && far < (part ? Math.Max(36, sparks[i].Reach * 2 / 3) : sparks[i].Of == Glow.Ether ? Between : Math.Max(18, sparks[i].Reach / 3)))
                     (best, near, dx, dy, explosion) = (i, far, x, down, part);
             }
             if (best < 0 || !explosion && bodies.Any(b => Math.Max(Math.Abs(b.X - sparks[best].X - dx - size / 2), Math.Abs(b.Y - sparks[best].Y - dy - size / 2)) < near))

@@ -83,7 +83,7 @@ public sealed class Dwellers
             var (of, effect) = p.Type switch
             {
                 0x7e or 0x7f or 0x80 => (Glow.Fire, Effect.EnemyFire),
-                0x15 => (Glow.Magic, Effect.Antifairies),
+                0x15 or 0x82 => (Glow.Red, Effect.Antifairies),
                 0xe3 => (Glow.Fairy, Effect.Fairies),
                 _ => ((Glow)0, Effect.EnemyFire),
             };
