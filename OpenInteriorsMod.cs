@@ -11,7 +11,7 @@ public sealed class OpenInteriorsMod : Mod
 
     public override string Id => "OpenDungeons";
     public override string Name => Options.Title;
-    public override Version Version => new(2, 0, 61);
+    public override Version Version => new(2, 0, 62);
     public override string Author => "Beardmo";
     public override string Description =>
         "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +
@@ -100,7 +100,7 @@ public sealed class OpenInteriorsMod : Mod
         // (After the handlers above: theirs come first.)
         var randomized = new Randomized(builder, maps, _progress, director, context.Log);
         randomized.Listen();
-        new MapButton(options, director, steps, builder.Now, () => randomized.IsOn, context.Log).Listen();
+        new MapButton(options, director, steps, builder.Now, () => randomized.IsOn, context.Log, shade.Paint).Listen();
     }
 
     public override void OnSaving(ModFileData data)

@@ -13,14 +13,16 @@ public sealed class MapButton
     private readonly Func<int, int> _copy;
     private readonly Func<bool> _keysMoved;
     private readonly Action<string> _log;
+    private readonly Action<Triforge.Presentation.Ui.UiPainter> _under;
     private MapArt _art;
     private MapPictures _pictures;
     private int _next, _changed, _away;
     private MapKey _last;
     private Buttons _taken;
 
-    public MapButton(Options options, Director director, Footsteps steps, Func<int, int> copy, Func<bool> keysMoved, Action<string> log) =>
-        (_options, _director, _steps, _copy, _keysMoved, _log) = (options, director, steps, copy, keysMoved, log);
+    public MapButton(Options options, Director director, Footsteps steps, Func<int, int> copy, Func<bool> keysMoved, Action<string> log,
+        Action<Triforge.Presentation.Ui.UiPainter> under) =>
+        (_options, _director, _steps, _copy, _keysMoved, _log, _under) = (options, director, steps, copy, keysMoved, log, under);
 
     public void Listen()
     {
@@ -28,6 +30,7 @@ public sealed class MapButton
         Game.Events.Game.FileStarted.Subscribe(_ => Forget());
         Game.Events.Frame.Ended.Subscribe(_ => Step());
         Trial.Listen(WholeMap, _log);
+        HudPictures.AddFixed(MapScreen.See);
         Task.Run(MakeReady);
     }
 
@@ -73,7 +76,7 @@ public sealed class MapButton
             return;
         _taken = button;
         input.Held &= ~button;
-        Game.Ui.Screens.Open(new MapScreen(map, _pictures, _options.SwapMap));
+        Game.Ui.Screens.Open(new MapScreen(map, _pictures, _options.SwapMap, _under));
     }
 
     private static bool CanOpen()
@@ -177,7 +180,10 @@ public sealed class MapButton
         }
         else if (!(_art ??= new MapArt(_options, _log)).GoParts() && _art.HasParts)
         {
-            _ = new MapPictures(_art.Parts());
+            var parts = _art.Parts();
+            _ = new MapPictures(parts);
+            MapScreen.RehearseLetters();
+            _art.Rehearse(() => MapScreen.Rehearse(parts[0]));
             _ready++;
         }
     }
@@ -205,7 +211,7 @@ public sealed class MapButton
     /// <summary>For the benchmark: with every room seen and nothing drawn yet, so it has as much to do on every run.</summary>
     private MapScreen WholeMap()
     {
-        return _options.HdMap && CanOpen() && Now(_ => 0xf, new MapArt(_options, _log)) is { } map ? new MapScreen(map, _pictures, _options.SwapMap) : null;
+        return _options.HdMap && CanOpen() && Now(_ => 0xf, new MapArt(_options, _log)) is { } map ? new MapScreen(map, _pictures, _options.SwapMap, _under) : null;
     }
 
     private DungeonMap Now(Func<int, int> been, MapArt art)

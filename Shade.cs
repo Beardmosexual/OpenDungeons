@@ -986,7 +986,8 @@ public sealed class Shade
         }
     }
 
-    private void Paint(UiPainter p)
+    /// <summary>Draws it over the game's picture. (With the HUD; the map does it itself while it is seen through.)</summary>
+    public void Paint(UiPainter p)
     {
         if (!_on)
             return;

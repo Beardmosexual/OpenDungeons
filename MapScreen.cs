@@ -34,9 +34,12 @@ public sealed class MapScreen : ModHdScreen
     // The dungeon is shown as in a mirror: its map too.
     private readonly bool _mirrored = OpenInteriors.Zoom.IsMirrored;
 
-    public MapScreen(DungeonMap map, MapPictures pictures, bool swapped)
+    private readonly Action<UiPainter> _under;
+
+    /// <param name="under">What this mod draws over the game: the engine leaves it out as soon as a screen is open.</param>
+    public MapScreen(DungeonMap map, MapPictures pictures, bool swapped, Action<UiPainter> under)
     {
-        (_map, _pictures, _swapped) = (map, pictures, swapped);
+        (_map, _pictures, _swapped, _under) = (map, pictures, swapped, under);
         _floor = _chosen = Math.Max(0, map.Here);
         _small = new ModImage[map.Plan.Floors.Count];
     }
@@ -180,8 +183,17 @@ public sealed class MapScreen : ModHdScreen
 
     public override void Draw(UiPainter p)
     {
-        // (S is 2 where 1440 pixels are high.)
-        int k = _cell = Math.Max(1, (int)(p.S * 2 + .01f)), wide = (p.Width + k - 1) / k, high = (p.Height + k - 1) / k;
+        // The engine lets the screen come up over the bare game, for its first picture not at all: with none of the dark, what is outside
+        // the walls would flash up.
+        if (p.Alpha < 1)
+        {
+            float seen = p.Alpha;
+            p.Alpha = 1;
+            _under(p);
+            p.Alpha = seen;
+        }
+        var (k, wide, high) = CellsOf(p);
+        _cell = k;
         var now = (wide, high, _chosen, _map.Version);
         int beat = (int)(Age * BeatsPerSecond);
         if (_boardsOf != now)
@@ -203,6 +215,48 @@ public sealed class MapScreen : ModHdScreen
         float u = _pixel = p.S / 1.5f;
         DrawScene(p, new Rectangle(side, 6 * k, p.Width - side * 2, p.Height - 12 * k), u);
         DrawHelp(p, (_swapped ? 0 : p.Width - side) + 20 * k, p.Height - 18 * k - 46 * u, u);
+    }
+
+    // (S is 2 where 1440 pixels are high.)
+    private static (int Size, int Wide, int High) CellsOf(UiPainter p)
+    {
+        int k = Math.Max(1, (int)(p.S * 2 + .01f));
+        return (k, (p.Width + k - 1) / k, (p.Height + k - 1) / k);
+    }
+
+    private static (int Size, int Wide, int High) s_window;
+    /// <summary>Remembers how large the window is, before there is a map in it.</summary>
+    public static void See(UiPainter p) => s_window = CellsOf(p);
+
+    /// <summary>Draws a map nobody sees, beside the game (see <see cref="Boards.Rehearse"/>). <paramref name="room"/>: some room's picture.</summary>
+    public static void Rehearse(uint[] room)
+    {
+        var (k, wide, high) = s_window is { Size: > 0 } known ? known : (2, 640, 360);
+        Boards.Rehearse(wide, high);
+        var shape = new MapShape(room, 0xf, new());
+        var tile = new MapTile(shape, room, _ => true, true, true);
+        var scene = new MapScene(1, 1, 2);
+        foreach (var level in scene.Levels)
+            (level.Tiles[0, 0], level.Box) = (tile, (0, 0, MapShape.Side, MapShape.Side));
+        int w = Math.Max(64, (wide - SideCells * 2) * k), h = Math.Max(64, (high - 12) * k);
+        const int Times = 4;
+        for (int i = 0; i < Times; i++)
+        {
+            scene.Draw(new uint[w * h], w, h, k / 3f, new(0, 1, 0, 0));
+            scene.Small(0, 40);
+        }
+    }
+
+    /// <summary>The part of it that only the game's thread may do: its letters and the items' pictures.</summary>
+    public static void RehearseLetters()
+    {
+        var b = new Boards(200, 20, new uint[200 * 20]);
+        foreach (string text in Enum.GetNames<DungeonMap.Row>().Append("..."))
+            b.Write(text, 0, 0, Boards.Pale);
+        foreach (string text in new[] { "ALL", "-", "0/1", "1/1" })
+            b.Write(text, 0, 0, Boards.White);
+        foreach (var item in new[] { MenuPicture.Map, MenuPicture.Compass, MenuPicture.BigKey })
+            b.Thing(Game.Items.MenuIcon(item), 0, 0);
     }
 
     private void DrawBoards(Boards b)

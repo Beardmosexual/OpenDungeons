@@ -19,20 +19,50 @@ public sealed class Boards
     // The frames' metal: where, its color, and what the light that runs over it adds.
     private List<(int At, uint Drawn, Vector3 Color, Vector3 Light, float Scratch)> _metal = new();
     // The slate for this size, made once.
-    private static (int, int) _slateOf;
-    private static Vector3[] _slate;
+    private sealed record Known(int Wide, int High, Vector3[] Of);
+    private static Known s_known;
+    private readonly Vector3[] _slate;
 
     public Boards(int wide, int high, uint[] into)
     {
         (Wide, High, Pixels) = (wide, high, into);
-        if (_slateOf == (wide, high))
+        var known = Volatile.Read(ref s_known);
+        if (known != null && (known.Wide, known.High) == (wide, high))
+        {
+            _slate = known.Of;
             return;
-        (_slateOf, _slate) = ((wide, high), new Vector3[wide * high]);
+        }
+        _slate = new Vector3[wide * high];
         Parallel.For(0, high, y =>
         {
             for (int x = 0; x < wide; x++)
                 _slate[y * wide + x] = MakeSlate(x, y);
         });
+        Volatile.Write(ref s_known, new(wide, high, _slate));
+    }
+
+    /// <summary>Goes through the drawing beside the game a few times, for the first map to open as fast as the others: what is made once
+    /// is there then, and the runtime has seen what is worth making fast.</summary>
+    public static void Rehearse(int wide, int high)
+    {
+        const int Times = 4, Rows = 6;
+        for (int i = 0; i < Times; i++)
+        {
+            var b = new Boards(wide, high, new uint[wide * high]);
+            b.Ground(new Rect(0, 0, wide, high), .55f);
+            foreach (var r in new[] { new Rect(5, 8, wide / 5, high - 14), new Rect(wide - wide / 5 - 5, 8, wide / 5, high - 14) })
+            {
+                b.Board(r, Gold);
+                for (int row = 0; row < Rows; row++)
+                {
+                    b.Hollow(new Rect(r.X + 9, r.Y + 12 + row * 40, r.Width - 18, 36), .34f);
+                    b.Cut(r.X + 9, r.Y + 50 + row * 40, r.Width - 18);
+                    b.Thing(new uint[256], 16, 16, r.X + 12, r.Y + 12 + row * 40, .8f, 1);
+                }
+            }
+            b.Finish();
+            b.Shine(i);
+        }
     }
 
     private static uint Pack(Vector3 c) => 0xff000000 | (uint)(Math.Clamp(c.Z, 0, 1) * 255) << 16 | (uint)(Math.Clamp(c.Y, 0, 1) * 255) << 8 | (uint)(Math.Clamp(c.X, 0, 1) * 255);

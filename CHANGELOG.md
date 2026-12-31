@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.62
+
+Nothing flashes up outside the walls any more as the dungeon map opens, and the first times it opens are quicker.
+
 ## 2.0.61
 
 The dungeon map opens at once, with all its floors there. They used to come in one after the other every time it was opened. Now they are made ready while Link walks about, and are kept. The wide picture no longer jumps aside when Link steps onto a spiral staircase, as on the way out of Hyrule Castle's sewers.

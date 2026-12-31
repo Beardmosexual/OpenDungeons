@@ -267,6 +267,19 @@ public sealed class MapArt
 
     public bool HasParts => _partsMade is { IsCompleted: true };
 
+    /// <summary>Does something beside the game that nothing waits for.</summary>
+    public void Rehearse(Action play) => Task.Run(() =>
+    {
+        try
+        {
+            play();
+        }
+        catch (Exception e)
+        {
+            _log("the HD map's rehearsal: " + e.Message);
+        }
+    });
+
     /// <summary>Those rooms' pictures: if they aren't ready they are waited for.</summary>
     public uint[][] Parts()
     {
