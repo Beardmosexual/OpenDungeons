@@ -34,6 +34,7 @@ public sealed class Director
     private readonly Loaded _loaded;
     private readonly Exits _exits = new();
     private readonly Warps _warps = new();
+    private readonly Fairies _fairies = new();
     private readonly Arrivals _arrivals = new();
     private readonly Doorstep _doorstep = new();
     private readonly Pegs _pegs = new();
@@ -262,7 +263,10 @@ public sealed class Director
         if (_frames > 0 || _enemies.IsKnown)
             _enemies.Update(_map, _ox, _oy, _active, _upInState || _frames > ShuttersUp, _inDoorway, _inDoorway ? Beyond() : Array.Empty<int>());
         if (m.submodule_index == 0 && (_frames > 0 || _enemies.IsKnown))
+        {
             _keys.Step(_map, room, _ox, _oy);
+            _fairies.Step(_map, _ox, _oy, _active);
+        }
         foreach (int back in _enemies.Revived)
             _doors.Forget(_map, back);
         if (room >= 0)

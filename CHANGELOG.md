@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.58
+
+Fairies that live in a room stay there until Link comes in. They used to fly off towards him while he was still rooms away, as from the secret room in Ganon's Tower.
+
 ## 2.0.57
 
 Teleporters take Link along on the first step. Before, the camera could slide to the edge of the room first, and only while he kept walking.
