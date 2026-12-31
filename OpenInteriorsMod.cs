@@ -11,7 +11,7 @@ public sealed class OpenInteriorsMod : Mod
 
     public override string Id => "OpenDungeons";
     public override string Name => Options.Title;
-    public override Version Version => new(2, 0, 63);
+    public override Version Version => new(2, 0, 64);
     public override string Author => "Beardmo";
     public override string Description =>
         "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +
@@ -100,7 +100,12 @@ public sealed class OpenInteriorsMod : Mod
         // (After the handlers above: theirs come first.)
         var randomized = new Randomized(builder, maps, _progress, director, context.Log);
         randomized.Listen();
-        new MapButton(options, director, steps, builder.Now, () => randomized.IsOn, context.Log, shade.Paint).Listen();
+        var button = new MapButton(options, director, steps, builder.Now, () => randomized.IsOn, context.Log, shade.Paint);
+        button.Listen();
+        var live = new LiveMap(button);
+        context.AddMenu("Dungeon map", () => new LiveMapPage(live));
+        // (By its name: older versions of Triforge have no such thing.)
+        typeof(ModContext).GetMethod("Offer", new[] { typeof(object) })?.Invoke(context, new object[] { new ForOthers(live) });
     }
 
     public override void OnSaving(ModFileData data)

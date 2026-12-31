@@ -21,7 +21,11 @@ public sealed class DungeonMap
     public readonly KeyCount KeysBy;
     private readonly Tally _held;
     /// <summary>The floor Link is on, -1 for none, and his place on it.</summary>
-    public readonly int Here = -1, HereX, HereY;
+    public readonly int Here = -1;
+    public int HereX { get; private set; }
+    public int HereY { get; private set; }
+    private readonly (int Room, int X, int Y, int Mark) _link;
+    private readonly MapPictures _pictures;
     public readonly bool BossDone;
     public int BossFloor => Plan.FloorOf(Plan.Boss);
     /// <summary>For each floor and row; the rooms' only once all of it is worked out.</summary>
@@ -46,7 +50,7 @@ public sealed class DungeonMap
     /// <param name="been">The quarters of it he has been in.</param>
     public DungeonMap(MapPlan plan, MapArt art, MapPictures pictures, Func<int, int> kept, Func<int, int> been, (int Room, int X, int Y) link, KeyCount keys, IReadOnlyList<MapPlan> keysOf)
     {
-        (Plan, _art, KeysBy) = (plan, art, keys);
+        (Plan, _art, KeysBy, _pictures) = (plan, art, keys, pictures);
         var m = Game.Memory;
         int bit = 0x8000 >> plan.Dungeon;
         (HasMap, HasCompass, HasBigKey) = (HasMapOf(plan), (m.link_compass & bit) != 0, (m.link_bigkey & bit) != 0);
@@ -91,6 +95,8 @@ public sealed class DungeonMap
                 if (room.Room == shown)
                 {
                     (HereX, HereY) = shown == link.Room ? (x + link.X, y + link.Y) : (x + MapShape.Side / 2, y + MapShape.Side / 2);
+                    if (shown == link.Room)
+                        _link = (shown + 1, x, y, level.Marks.Count);
                     level.Marks.Add(new(HereX, HereY, pictures.Link, 40));
                 }
                 if (known || HasMap || level.Marks.Count > marks)
@@ -110,6 +116,15 @@ public sealed class DungeonMap
         // (What is ready from before is there from the start.)
         foreach (var work in _work)
             Finish(work);
+    }
+
+    /// <summary>He goes about in the room he was in when this map was made: his mark with him.</summary>
+    public void MoveLink(int room, int x, int y)
+    {
+        if (_link.Room != room + 1)
+            return;
+        (HereX, HereY) = (_link.X + x, _link.Y + y);
+        Scene.Levels[Here].Marks[_link.Mark] = new(HereX, HereY, _pictures.Link, 40);
     }
 
     private static bool HasMapOf(MapPlan plan) => (Game.Memory.link_dungeon_map & 0x8000 >> plan.Dungeon) != 0;

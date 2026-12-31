@@ -41,7 +41,7 @@ public sealed class MapButton
         const System.Reflection.BindingFlags All = System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
             | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
         var types = new Queue<Type>(new[] { typeof(MapArt), typeof(Sketch), typeof(RoomWords), typeof(RoomTiles), typeof(Sight), typeof(MapTile), typeof(MapShape), typeof(MapFacts),
-            typeof(MapPictures), typeof(DungeonMap), typeof(MapScene), typeof(MapScreen), typeof(Boards), typeof(MapButton) });
+            typeof(MapPictures), typeof(DungeonMap), typeof(MapScene), typeof(MapScreen), typeof(Boards), typeof(MapButton), typeof(LiveMap) });
         while (types.TryDequeue(out var type))
         {
             foreach (var nested in type.GetNestedTypes(All))
@@ -79,6 +79,45 @@ public sealed class MapButton
         Game.Ui.Screens.Open(new MapScreen(map, _pictures, _options.SwapMap, _under));
     }
 
+    /// <summary>Link is in one of the game's dungeons, whatever he does there, and the player has this mod's map on.</summary>
+    public bool IsInDungeon
+    {
+        get
+        {
+            const int Playing = 7, Ending = 0x19, Title = 0x14;
+            var m = Game.Memory;
+            return _options.HdMap && m.main_module_index is >= Playing and < Ending and not Title && m.player_is_indoors != 0
+                && (byte)m.cur_palace_index_x2 != NoDungeon && m.cur_palace_index_x2 < GameDungeons;
+        }
+    }
+
+    /// <summary>He is played, on no stairs and in no door: what the game knows of the room is whole.</summary>
+    public bool IsStill => Game.Memory.main_module_index == 7 && Game.Memory.submodule_index == 0 && (Game.Memory.dungeon_room_index & 0xff) != 0;
+
+    /// <summary>The game waits under a screen.</summary>
+    public bool IsPaused => Environment.TickCount64 - _stepped > 200;
+    private long _stepped;
+
+    public MapPictures Pictures => _pictures;
+
+    /// <summary>A number that is another one as soon as the map is: another room, something opened, found or beaten.</summary>
+    public int State()
+    {
+        const int Pyramid = 0x5b;
+        var m = Game.Memory;
+        var hash = new HashCode();
+        int here = _director.Original(m.dungeon_room_index);
+        hash.Add(m.cur_palace_index_x2);
+        hash.Add(Link().Room);
+        hash.Add((m.link_dungeon_map, m.link_compass, m.link_bigkey, m.link_num_keys));
+        hash.Add((m.sram_progress_indicator, m.Get_save_ow_event_info(Pyramid), _keysMoved(), _options.MovedKeys));
+        if (MapPlan.Of(m.cur_palace_index_x2 >> 1, _log) is { } plan)
+            foreach (var floor in plan.Floors)
+                foreach (var room in floor.Rooms)
+                    hash.Add((Kept(room.Room, here), _steps.In(room.Room)));
+        return hash.ToHashCode();
+    }
+
     private static bool CanOpen()
     {
         var m = Game.Memory;
@@ -104,6 +143,7 @@ public sealed class MapButton
     private void Step()
     {
         const int Playing = 6, Outside = 9, Long = 1800;
+        _stepped = Environment.TickCount64;
         if (Game.Memory.main_module_index < Playing)
             MakeReadyMore();
         // (Outdoors the rooms are kept for a while: he may have gone out by a wrong door.)

@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.64
+
+On a phone or handheld with a second screen, or held upright, the dungeon map can stay there while you play: touch the third tab twice and choose Dungeon map. It follows Link, and floors, zoom and moving about work with a finger.
+
 ## 2.0.63
 
 Replays and loaded save states play on exactly as they were recorded in joined dungeons. A replay could drift off there and show things that never happened. Outdoors, a fairy hidden in a tree no longer gives it a pink glow, and the lantern's light follows the round shape of trees instead of stopping in squares. With a mod that has its own text box, the game's text no longer shows faintly behind it.
