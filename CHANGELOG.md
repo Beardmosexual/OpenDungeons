@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.65
+
+The dungeon map on the second screen is ready for two fingers: pinch to zoom, swipe up or down to change the floor. They work as soon as Triforge passes them on to mods.
+
 ## 2.0.64
 
 On a phone or handheld with a second screen, or held upright, the dungeon map can stay there while you play: touch the third tab twice and choose Dungeon map. It follows Link, and floors, zoom and moving about work with a finger.

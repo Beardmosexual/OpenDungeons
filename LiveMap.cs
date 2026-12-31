@@ -13,7 +13,7 @@ public sealed class LiveMap
 {
     // In the boards' large pixels, of which at least 380 x 195 fit the place.
     private const int LeastWide = 380, LeastHigh = 195, FloorCells = 112, FoundCells = 50, Edge = 4;
-    private const float Most = 4.2f, Closer = 1.6f;
+    private const float Most = 4.2f, Closer = 1.6f, SwipeCells = 18, PinchCells = 8;
 
     private readonly MapButton _button;
     private DungeonMap _map;
@@ -87,6 +87,13 @@ public sealed class LiveMap
             _down = false;
             return;
         }
+        if (_apart > 0)
+        {
+            // (One of two fingers is left: it goes on from where it is.)
+            (_apart, _lastX, _lastY) = (0, x, y);
+            if (_zoomTo <= 1)
+                _follows = true;
+        }
         if (down && !_down)
             (_down, _dragged, _onMap, _fromX, _fromY, _lastX, _lastY) = (true, false, _area.Contains(new Point((int)x, (int)y)), x, y, x, y);
         else if (_down && (down || x != _lastX || y != _lastY))
@@ -117,6 +124,48 @@ public sealed class LiveMap
                     act();
                     return;
                 }
+    }
+
+    // How far apart two fingers are, 0 for none, and the middle between them; both as they came down, and what they turned out to do.
+    private float _apart, _middleX, _middleY, _apartAtFirst, _middleAtFirst;
+    private enum Pair { Unsure, Pinches, Swiped }
+    private Pair _pair;
+
+    /// <summary>Two fingers are on it: apart or together it goes nearer or away, and what is under them stays there; both up or
+    /// down, it goes a floor up or down. To be told as long as both are down, then <see cref="Touch"/>.</summary>
+    public void Pinch(float x, float y, float x2, float y2)
+    {
+        if (_map == null || _wide <= 0)
+            return;
+        float apart = Math.Max(1, MathF.Sqrt((x2 - x) * (x2 - x) + (y2 - y) * (y2 - y))), middleX = (x + x2) / 2, middleY = (y + y2) / 2;
+        if (_apart <= 0)
+            (_pair, _apartAtFirst, _middleAtFirst) = (Pair.Unsure, apart, middleY);
+        else if (_pair == Pair.Unsure)
+        {
+            float parted = Math.Abs(apart - _apartAtFirst), went = middleY - _middleAtFirst;
+            if (Math.Abs(went) > SwipeCells * _cell && Math.Abs(went) > parted * 1.5f)
+            {
+                _pair = Pair.Swiped;
+                ChooseNext(went < 0 ? -1 : 1);
+            }
+            else if (parted > PinchCells * _cell)
+                // (From here on: it doesn't jump.)
+                (_pair, _apart, _middleX, _middleY) = (Pair.Pinches, apart, middleX, middleY);
+        }
+        if (_apart > 0 && _pair == Pair.Pinches)
+        {
+            float to = Math.Clamp(_zoomTo * apart / _apart, 1, Most), by = to / _zoomTo, turn = Zoom.IsMirrored ? -1 : 1;
+            float On(float at, float middle) => (at - middle) / _pixel;
+            float centerX = _area.X + _area.Width / 2f, centerY = _area.Y + _area.Height / 2f;
+            (_xTo, _yTo) = (On(middleX, centerX) * turn - (On(_middleX, centerX) * turn - _xTo) * by, On(middleY, centerY) - (On(_middleY, centerY) - _yTo) * by);
+            (_zoomTo, _follows) = (to, false);
+            Hold();
+            (_zoom, _x, _y) = (_zoomTo, _xTo, _yTo);
+        }
+        else if (_apart <= 0)
+            // (From how it looks now, if it was still on its way.)
+            (_zoomTo, _xTo, _yTo) = (_zoom, _x, _y);
+        (_apart, _middleX, _middleY, _down, _dragged, _onMap) = (apart, middleX, middleY, true, true, true);
     }
 
     public void Choose(int floor)
@@ -410,6 +459,9 @@ public sealed class ForOthers
 
     /// <summary>The finger on it, in the pixels it was drawn in: each time it is looked at while it is down, and once as it is lifted.</summary>
     public void TouchDungeonMap(float x, float y, bool down) => _map.Touch(x, y, down);
+
+    /// <summary>Two fingers on it, in the same pixels: each time it is looked at while both are down, in place of <see cref="TouchDungeonMap"/>.</summary>
+    public void PinchDungeonMap(float x, float y, float x2, float y2) => _map.Pinch(x, y, x2, y2);
 
     /// <summary>It still glides to what was touched: draw it again with the next picture.</summary>
     public bool DungeonMapMoves() => _map.Moves;
