@@ -105,6 +105,9 @@ public sealed class MapScene
         return (scale * view.Zoom, (at.X + x - w / 2) * view.Zoom + w / 2 + view.X, (at.Y + y - h / 2) * view.Zoom + h / 2 + view.Y);
     }
 
+    /// <summary>How large one of the game's pixels is on the chosen floor (in the design's).</summary>
+    public float Size(int level, float zoom, float w, float h) => On(level, new(level, zoom, 0, 0), Middle(level, w, h), w, h).Scale;
+
     /// <summary>How far one has to look to the side to have a place of the chosen floor in the middle, at a zoom.</summary>
     public (float X, float Y) Toward(int level, int x, int y, float zoom, float w, float h)
     {

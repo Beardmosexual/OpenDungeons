@@ -149,6 +149,11 @@ public sealed class Shade
             for (int qx = Math.Max(x0 - Margin, 0) >> 8; qx < map.Width * 2 && qx * 256 < x1 + Margin; qx++)
                 if (IsBlack(map.ZoneAt(qx * 256, qy * 256)) && !IsGone(qx, qy))
                     Black(qx * 256, qy * 256, x0 - Margin, y0 - Margin, x1 + Margin, y1 + Margin);
+        // The part of the room he comes from that he has not seen.
+        if (_gone is var (goneX, goneY))
+            foreach (var q in Beside)
+                if (q.Shown <= 0 && q.X is >= 0 and < 512 && q.Y is >= 0 and < 512)
+                    Black(goneX - originX + q.X, goneY - originY + q.Y, x0 - Margin, y0 - Margin, x1 + Margin, y1 + Margin);
     }
 
     /// <summary>
@@ -166,6 +171,16 @@ public sealed class Shade
         StandIn(at, changes * 4 + Solids.State(pegs), torches);
         _flames.Look(sparks, bodies, 0, 0);
         _link = sparks.Length > 0 ? Figure.OfLink() : null;
+        var sees = Game.World.View;
+        foreach (var q in Beside)
+            if (q.Shown <= 0)
+            {
+                Black(q.X, q.Y, sees.X - Margin, sees.Y - Margin, sees.X + sees.Width + Margin, sees.Y + sees.Height + Margin);
+                // (The game's picture stands a line higher as it slides.)
+                for (int x = q.X; x < q.X + 256; x += Tile)
+                    if (x < sees.X + sees.Width + Margin && x + Tile > sees.X - Margin && q.Y >= sees.Y - Margin && q.Y < sees.Y + sees.Height + Margin)
+                        Game.Graphics.DrawWorldInFront(_black, 0, x, q.Y - 1, priority: 3);
+            }
         // Where the game keeps it dark and does the lighting, it is told of them.
         if (dusk <= 0)
             _pools.Clear();
@@ -596,9 +611,20 @@ public sealed class Shade
     // How much of the game's light around flames counts in a dark room: right by them, and wide around.
     private const float NearFlames = 1.6f, AroundFlames = 0.7f;
 
+    /// <summary>The quarters of the floor he has just left that the view still sees.</summary>
+    public List<Quarter> Beside { get; set; } = new();
+
     private void Plain()
     {
         int x0 = _view.X, y0 = _view.Y, x1 = x0 + _view.Width, y1 = y0 + _view.Height;
+        foreach (var q in Beside)
+            if (q.Shown > 0 && q.X < x1 && q.X + 256 > x0 && q.Y < y1 && q.Y + 256 > y0)
+            {
+                if (_rooms.Count > 0)
+                    TopsOf(q.Room, (q.X >> 8 & 1) | (q.Y >> 8 & 1) << 1, q.X, q.Y, q.Dark);
+                if (1 - q.Shown * (1 - q.Dark) is > 0 and var dark)
+                    _patches.Add(new Patch(q.X, q.Y, 256, 256, dark));
+            }
         foreach (var (room, x, y) in _rooms)
             for (int q = 0; q < 4; q++)
                 TopsOf(room, q, x + (q & 1) * 256, y + (q >> 1) * 256, 0);

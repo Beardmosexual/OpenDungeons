@@ -91,6 +91,7 @@ public sealed class Director
         if (_map == null)
             return;
         (_goneRoom, _goneDark) = _placed && _active >= 0 ? (_map.Zones[_active].Room, _dark[_active]) : (-1, 0);
+        Beside = _placed && _active >= 0 ? (_map.Zones[_active].Room, Around(_map.Zones[_active])) : (-1, new());
         _gone = null;
         _map = null;
         _enemies.Clear();
@@ -419,6 +420,7 @@ public sealed class Director
             var bodies = sparks.Length > 0 || _dark.Any(d => d > 0) || lamp.Flicker * lamp.InHand > 0
                 ? Bodies.Seen(_ox, _oy, _enemies.IsProbe, (x, y) => _map.ZoneAt((int)x, (int)y) is >= 0 and var z && _shown[z] > 0) : Array.Empty<Body>();
             _shade.Fires = Fires();
+            _shade.Beside = _placed || _goneRoom < 0 ? new() : Beside.Quarters;
             _shade.Draw(_map, _ox, _oy, _shown, _dark, _ways, _beams, _tops, _options.DarkTops, bodies, lamp, sparks, Behind(), _placed ? null : _gone, _goneDark);
         }
         else
@@ -504,6 +506,26 @@ public sealed class Director
     private (int X, int Y)? _gone;
     private int _goneRoom = -1;
     private float _goneDark;
+
+    /// <summary>The room he has left the floor from, and the floor's other quarters: the view still sees them as it slides off.</summary>
+    public (int Room, List<Quarter> Quarters) Beside { get; private set; } = (-1, new());
+
+    private List<Quarter> Around(Zone from)
+    {
+        const int Side = 512, Half = Side / 2;
+        int left = from.X0 / Side * Side, top = from.Y0 / Side * Side;
+        var quarters = new List<Quarter>();
+        // (And one room further: the game shows what is beside them by their numbers.)
+        for (int y = -Side; y < _map.Height * Side + Side; y += Half)
+            for (int x = -Side; x < _map.Width * Side + Side; x += Half)
+            {
+                int zone = _map.ZoneAt(x, y);
+                int room = zone < 0 ? -1 : _map.Zones[zone].Room;
+                if (zone != from.Index)
+                    quarters.Add(new Quarter(x - left, y - top, room, zone < 0 ? 0 : _shown[zone], zone < 0 ? 0 : _dark[zone]));
+            }
+        return quarters;
+    }
 
     // The rooms seen beside those of the floor while the view slides over: he may come from a floor, or from outside of any.
     private List<(int, int, int)> Behind() => _placed ? new() : _gone is var (x, y) && _goneRoom >= 0 ? new() { (_goneRoom, x, y) } : Left();

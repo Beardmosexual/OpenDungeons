@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.68
+
+The live map on a lower screen is much lighter on a phone: it is drawn anew only when something on it changes. Zooming in stays on the middle of the floor you chose. With Triforge 1.13.0, touch a place on the zoomed map to look at it, and a floor's button to go back. In a wide window, rooms you haven't seen yet no longer show for a moment as the view slides off a joined floor. Two devices in one game no longer fall out of step after you leave a dungeon and come back.
+
 ## 2.0.67
 
 With Triforge 1.13.0 and a lower screen, or a phone held upright, the Map tab shows this mod's dungeon map, live while you play. Touch a floor to look at it, + and - to zoom. For Triforge's own map there, turn off Dungeon Map on Lower Screen in this mod's options. The map also follows the button you chose for it.

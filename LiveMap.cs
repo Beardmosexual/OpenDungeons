@@ -65,7 +65,9 @@ public sealed class LiveMap
             (_room, _follows) = (room, true);
         if (!IsPainting)
         {
-            _map.MoveLink(room, x, y);
+            // (Not for less than the picture shows of it: it would be painted anew for nothing.)
+            int least = _wide <= 0 ? 1 : Math.Max(1, (int)(1 / (_map.Scene.Size(_chosen, _zoomTo, _wide, _high) * _pixel)));
+            _map.MoveLink(room, x / least * least, y / least * least);
             // (The rooms are got ready as he plays; under an open screen nothing else does it.)
             _map.Step(_chosen, _button.IsPaused ? 8 : 0);
         }
@@ -76,8 +78,29 @@ public sealed class LiveMap
 
     private readonly List<(Rectangle Area, Action Do)> _touch = new();
 
-    /// <summary>What can be touched, as it was drawn last: the boards' buttons, then the map itself (it follows Link again).</summary>
-    public IEnumerable<(Rectangle Area, Action Do)> Boxes => _touch.Append((_area, () => _follows = true));
+    /// <summary>What can be touched, as it was drawn last, where only touches are told and no finger is followed: the boards' buttons,
+    /// then the map itself, whose place touched goes to the middle.</summary>
+    public IEnumerable<(Rectangle Area, Action Do)> Boxes => _zoomTo > 1 ? _touch.Concat(Places()) : _touch;
+
+    private IEnumerable<(Rectangle, Action)> Places()
+    {
+        const int Across = 9, Down = 5;
+        for (int row = 0; row < Down; row++)
+            for (int column = 0; column < Across; column++)
+            {
+                int x0 = _area.X + _area.Width * column / Across, x1 = _area.X + _area.Width * (column + 1) / Across;
+                int y0 = _area.Y + _area.Height * row / Down, y1 = _area.Y + _area.Height * (row + 1) / Down;
+                float byX = (_area.X + _area.Width / 2f - (x0 + x1) / 2f) / (Zoom.IsMirrored ? -_pixel : _pixel), byY = (_area.Y + _area.Height / 2f - (y0 + y1) / 2f) / _pixel;
+                if (column != Across / 2 || row != Down / 2)
+                    yield return (new Rectangle(x0, y0, x1 - x0, y1 - y0), () => Look(byX, byY));
+            }
+    }
+
+    private void Look(float byX, float byY)
+    {
+        (_follows, _xTo, _yTo) = (false, _x + byX, _y + byY);
+        Hold();
+    }
 
     private Rectangle _area;
     private bool _down, _dragged, _onMap;
@@ -232,8 +255,13 @@ public sealed class LiveMap
         long now = Stopwatch.GetTimestamp();
         double passed = _moved == 0 ? 0 : Math.Min(.1, Stopwatch.GetElapsedTime(_moved, now).TotalSeconds);
         _moved = now;
-        if (_follows && _zoomTo > 1 && _chosen == _map.Here && _wide > 0)
-            (_xTo, _yTo) = _map.Scene.Toward(_chosen, _map.HereX, _map.HereY, _zoomTo, _wide, _high);
+        if (_follows && _zoomTo > 1 && _wide > 0)
+        {
+            // (Link on his own floor, the middle of any other.)
+            var box = _map.Scene.Levels[_chosen].Box;
+            var (x, y) = _chosen == _map.Here ? (_map.HereX, _map.HereY) : ((box.X0 + box.X1) / 2, (box.Y0 + box.Y1) / 2);
+            (_xTo, _yTo) = _map.Scene.Toward(_chosen, x, y, _zoomTo, _wide, _high);
+        }
         Hold();
         float part = 1 - MathF.Exp((float)passed * -9);
         float To(float from, float to, float least) => Math.Abs(to - from) <= least ? to : from + (to - from) * part;
@@ -257,7 +285,7 @@ public sealed class LiveMap
         int k = _cell = Math.Max(1, Math.Min(place.Width / LeastWide, place.Height / LeastHigh));
         int wide = (place.Width + k - 1) / k, high = (place.Height + k - 1) / k;
         DrawBoards(place, k, wide, high);
-        p.Pixels(wide, high, _cells, new Rectangle(place.X, place.Y, wide * k, high * k));
+        _boards.Draw(p, wide, high, k, _cells, _cells, new Rectangle(place.X, place.Y, wide * k, high * k));
         int left = FloorCells + Edge * 2;
         _area = new Rectangle(place.X + left * k, place.Y + Edge * k, place.Width - (left + Edge) * k, place.Height - (FoundCells + Edge * 3) * k);
         if (_area.Width < 16 || _area.Height < 16)
@@ -267,9 +295,13 @@ public sealed class LiveMap
         Move();
         Paint();
         if (_front != null)
-            p.Pixels(_frontWide, _front.Length / _frontWide, _front, _area);
+            _picture.Draw(p, _frontWide, _front.Length / _frontWide, 1, _front, _frontOf, _area);
         return true;
     }
+
+    // (Drawn anew for every picture, they are sent to the graphics card only when there is something new on them.)
+    private readonly KeptPicture _boards = new(), _picture = new();
+    private object _frontOf = new();
 
     private uint[] _front, _back;
     private int _frontWide, _backWide;
@@ -285,7 +317,7 @@ public sealed class LiveMap
         if (_painting != null)
         {
             if (_painting.IsCompletedSuccessfully)
-                (_front, _back, _frontWide, _backWide) = (_back, _front, _backWide, _frontWide);
+                (_front, _back, _frontWide, _backWide, _frontOf) = (_back, _front, _backWide, _frontWide, new());
             _painting = null;
         }
         int coarse = (_area.Height + Highest - 1) / Highest, w = _area.Width / coarse, h = _area.Height / coarse;
@@ -317,7 +349,7 @@ public sealed class LiveMap
         }
         // (The first one is waited for: there is nothing else to show.)
         Do();
-        (_front, _back, _frontWide, _backWide) = (_back, null, w, 0);
+        (_front, _back, _frontWide, _backWide, _frontOf) = (_back, null, w, 0, new());
     }
 
     // ---------------------------------------------------------------- the boards round it

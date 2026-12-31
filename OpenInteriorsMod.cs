@@ -54,6 +54,7 @@ public sealed class OpenInteriorsMod : Mod
         var director = _director = new Director(maps, _progress, options, context.FileData, context.Log, ways, shade, tops, hand, sparks, loaded);
         var outside = new Outside(shade, tops, hand, sparks, options, director.Original, loaded);
         director.Left = outside.Last;
+        outside.Beside = () => director.Beside;
         var known = new Known(director.Original);
 
         var steps = _steps = new Footsteps(maps);
@@ -96,6 +97,9 @@ public sealed class OpenInteriorsMod : Mod
             else if (Game.Memory.submodule_index == 0)
                 outside.Pass(director.Original(Game.Memory.dungeon_room_index));
             below.After(director.Floor, director.Corner.X, director.Corner.Y);
+            // (Every frame: a state kept between two of them must change nothing, for another device or a replay may keep none.)
+            if (Game.Memory.main_module_index > 5)
+                _progress.Push();
         });
         // (After the handlers above: theirs come first.)
         var randomized = new Randomized(builder, maps, _progress, director, context.Log);

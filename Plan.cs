@@ -14,6 +14,9 @@ public sealed class Zone
     public int Id => Room * 8 + Section;
 }
 
+/// <summary>A quarter of a room of a floor that has been left: its place, how far it was revealed and how dark it was.</summary>
+public readonly record struct Quarter(int X, int Y, int Room, float Shown, float Dark);
+
 /// <summary>A side of a doorway: the door as one room lists it, and its kind.</summary>
 public readonly record struct Face(int Room, int Side, int Position, int Type)
 {

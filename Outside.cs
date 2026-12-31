@@ -56,6 +56,7 @@ public sealed class Outside
         var bodies = lit || sparks.Length > 0
             ? Bodies.Seen(0, 0, s => s.NotAnEnemy && s.PlacementIndex < 0 && s.Kind == ActorKind.Enemy, (x, y) => lit && Near(x, y, lamp.X, lamp.Y, Light.LampLength) || sparks.Any(s => Near(x, y, s.X, s.Y, s.Reach)))
             : Array.Empty<Body>();
+        _shade.Beside = Left(inside && !still && module == Play);
         _shade.DrawPlain(_tops, inside ? (_room, (_room & 15) * Side * Tile, (_room >> 4) * Side * Tile) : null, Rooms(_options.DarkTops && inside && !dark), dark ? Light.Dusk(torches) : 0,
                          At, _changes, _pegs, bodies, lamp, sparks, inside ? null : Over, dark ? Torches(m) : Array.Empty<(int, int)>());
     }
@@ -79,6 +80,20 @@ public sealed class Outside
 
     /// <summary>He is on a joined floor, in a room of it.</summary>
     public void Pass(int room) => (_room, _before) = (room, -1);
+
+    /// <summary>The floor he has just left.</summary>
+    public Func<(int Room, List<Quarter> Quarters)> Beside { get; set; } = () => (-1, new());
+
+    // What the view still sees of that floor while it slides off, but for where the room is that comes in.
+    private List<Quarter> Left(bool sliding)
+    {
+        var (room, quarters) = Beside();
+        if (!sliding || room < 0 || room != _before && room != _room)
+            return new();
+        int left = (room & 15) * Side * Tile, top = (room >> 4) * Side * Tile, inLeft = (_room & 15) * Side * Tile, inTop = (_room >> 4) * Side * Tile;
+        return quarters.Select(q => q with { X = q.X + left, Y = q.Y + top })
+            .Where(q => q.X < inLeft || q.Y < inTop || q.X >= inLeft + Side * Tile || q.Y >= inTop + Side * Tile).ToList();
+    }
 
     private bool _lastTops;
 
