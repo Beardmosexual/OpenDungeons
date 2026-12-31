@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.70
+
+In Parallel Worlds, lava and water under a floor show again (Nabooru's Hole). The room below had been painted over them.
+
 ## 2.0.69
 
 The dungeon map on the lower screen keeps up when you change floors. It shows the next floor as you step onto the stairs, not once you have arrived, and a floor, a zoom or a place you touch is there at once. In Parallel Worlds, the floor of Impa's Ways that you only see as it flashes red now glows up softly. It stayed black, as No screen flashes had switched it off too.

@@ -11,7 +11,7 @@ public sealed class OpenInteriorsMod : Mod
 
     public override string Id => "OpenDungeons";
     public override string Name => Options.Title;
-    public override Version Version => new(2, 0, 67);
+    public override Version Version => new(2, 0, 70);
     public override string Author => "Beardmo";
     public override string Description =>
         "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +

@@ -8,7 +8,7 @@ namespace OpenInteriors;
 /// </summary>
 public sealed class Below
 {
-    private const int GameRooms = 0x128, Side = Sight.Side, Small = 349, HalfWidth = 128, HalfHeight = 112, Pit = 0x20, Cracked = 0x62;
+    private const int GameRooms = 0x128, Side = Sight.Side, Small = 349, HalfWidth = 128, HalfHeight = 112, Pit = 0x20, Cracked = 0x62, Depth = 8, Liquid = 11;
     private const int FirstColor = 32, Colors = 128, Levels = 16;
     private const float Light = 0.6f;
     private const int Behind = -0x10000, FireReach = 60;
@@ -53,12 +53,15 @@ public sealed class Below
             var d = Game.World.Rooms[(RoomId)r].Original;
             int to = (int)d.HoleDestination;
             to = to > 0xff ? to : r & 0x100 | to;
-            if (d.Background == RoomBackground.Parallax && !d.PitsHurt && (to & 0xff) != 0 && to < GameRooms
+            if (d.Background == RoomBackground.Parallax && !d.PitsHurt && IsDark(d) && (to & 0xff) != 0 && to < GameRooms
                 && Game.World.Rooms[(RoomId)to].Original.Background != RoomBackground.Dark)
                 _rooms[r] = to;
         }
         Game.Events.World.RoomDrawn.Subscribe(e => Drawn((int)e.Room.Id));
     }
+
+    // Its pattern stands for the dark of a pit. Lava and water do not, nor what else a hack has under its floors (red floors seen in a flash).
+    private static bool IsDark(RoomDefinition d) => (int)d.Floor2 != Liquid && (!Hack.On || (int)d.Floor2 == Depth);
 
     // Its pattern is left out as the game draws it.
     private void Drawn(int id)
