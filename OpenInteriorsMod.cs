@@ -11,7 +11,7 @@ public sealed class OpenInteriorsMod : Mod
 
     public override string Id => "OpenDungeons";
     public override string Name => Options.Title;
-    public override Version Version => new(2, 0, 62);
+    public override Version Version => new(2, 0, 63);
     public override string Author => "Beardmo";
     public override string Description =>
         "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +
@@ -61,10 +61,10 @@ public sealed class OpenInteriorsMod : Mod
         FarShots.Install();
         Beardmo.EasterEggs.DeathPose.Add();
         context.AddMenu("Settings", options.Menu);
-        var leaving = new Leaving();
+        var leaving = director.Leaving;
         Game.Events.Game.FileStarted.Subscribe(_ => { leaving.Clear(); Floors.MakeSets(); director.Leave(); _progress.Load(); steps.Load(context.FileData); });
         var blocks = new PushBlocks(context.Log);
-        Game.Events.Game.StateLoaded.Subscribe(_ => { leaving.Clear(); director.Loaded(context.FileData); blocks.Loaded(); steps.Load(context.FileData); });
+        Game.Events.Game.StateLoaded.Subscribe(_ => { director.Loaded(context.FileData); blocks.Loaded(); steps.Load(context.FileData); });
         Game.Events.Game.Reset.Subscribe(_ => { leaving.Clear(); director.Leave(); });
         Game.Events.World.RoomEntered.Subscribe(_ => _progress.Push());
         // (Off again only if it was this mod that put it on: another may want it too.)

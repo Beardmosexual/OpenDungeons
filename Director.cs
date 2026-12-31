@@ -124,6 +124,13 @@ public sealed class Director
         data.Set("Fallen", _map == null ? Array.Empty<int[]>() : _fallen.Save());
         data.Set("Stars", _map == null ? Array.Empty<int[]>() : _stars.Save());
         data.Set("Won", _map == null ? Array.Empty<int>() : _doors.Save());
+        data.Set("Way", _between.Save());
+        data.Set("Held", Enemies.SaveMarked());
+        data.Set("Shown", _loaded.Save());
+        data.Set("Leaving", Leaving.Save());
+        data.Set("Doors", _map == null ? Array.Empty<int>() : _doors.SaveNow());
+        data.Set("Locks", _map == null ? Array.Empty<string>() : _locks.Save(_map));
+        data.Set("Steps", _map == null || !_placed ? Array.Empty<int>() : new[] { _frames, _room, _out, _inDoorway ? 1 : 0, _crossing ? 1 : 0, _switches, _thrown, _comes ? 1 : 0, _here, _active, _from, _upInState ? 1 : 0 });
     }
 
     /// <summary>
@@ -139,13 +146,19 @@ public sealed class Director
         }
         _exits.Clear();
         _arrivals.Clear();
-        _loaded.Clear();
         Leave();
         _progress.Load();
+        bool same = data.Get("At", Array.Empty<int>()) is { Length: 6 } at && IsMoment(at);
+        _between.Restore(same ? data.Get<int[]>("Way") : null);
+        Enemies.RestoreMarked(same ? data.Get<int[]>("Held") : null);
+        _loaded.Restore(same ? data.Get<int[]>("Shown") : null);
+        Leaving.Restore(same ? data.Get<int[]>("Leaving") : null);
         bool known = IsNow(data.Get("At", Array.Empty<int>())) && data.Get<int[][]>("Floor") is { Length: > 0 };
         int head = known ? data.Get<int[]>("At")[4] : -1;
         _enemies.Restore(_maps.Find(x => x.Head == head), known ? data.Get<int[][]>("Floor") : null, known ? data.Get<int[][]>("Dead") : null, StandsUp());
-        _doors.Restore(known ? data.Get<int[]>("Won") : null);
+        _doors.Restore(known ? data.Get<int[]>("Won") : null, known ? data.Get<int[]>("Doors") : null);
+        _locks.Restore(_maps.Find(x => x.Head == head), known ? data.Get<string[]>("Locks") : null);
+        _steps = known && data.Get<int[]>("Steps") is { Length: 12 } steps ? steps : null;
         _solid = known ? data.Get<string[]>("Solid") : null;
         _tops.Restore(known ? data.Get<string[]>("Tops") : null, known ? data.Get<string[]>("Upper") : null, known ? data.Get<string[]>("Pillars") : null);
         _fallen.Restore(known ? data.Get<int[][]>("Fallen") : null);
@@ -165,10 +178,12 @@ public sealed class Director
     }
 
     // The moment a state's part was kept at, or the frame after.
-    private bool IsNow(int[] at)
+    private bool IsNow(int[] at) => at.Length == 6 && _maps.Exists(f => f.Head == at[4] && f.Zones.Count == at[5]) && IsMoment(at);
+
+    private static bool IsMoment(int[] at)
     {
         var m = Game.Memory;
-        return at.Length == 6 && _maps.Exists(f => f.Head == at[4] && f.Zones.Count == at[5]) && at[0] == m.dungeon_room_index && (byte)(m.frame_counter - at[1]) <= 2
+        return at[0] == m.dungeon_room_index && (byte)(m.frame_counter - at[1]) <= 2
             && Math.Abs(at[2] - Game.Link.X) <= 8 && Math.Abs(at[3] - Game.Link.Y) <= 8;
     }
 
@@ -189,10 +204,10 @@ public sealed class Director
     public void Before()
     {
         var m = Game.Memory;
+        Watch();
         _comes |= m.main_module_index != Play || m.submodule_index != 0;
         _between.Step(_progress);
         _enemies.Unmark();
-        Watch();
         if (_exits.IsOut && _exits.Ends(_ox, _oy))
             Leave();
         if (!Find() || m.main_module_index != Play || _exits.IsOut || _loaded.Waits)
@@ -211,7 +226,8 @@ public sealed class Director
         if (!_placed)
         {
             // Hold the shutters' tag back until the floor is up, or the room Link comes into would open and shut again.
-            for (int k = 0; k < 2; k++)
+            // (In a loaded state it was up already.)
+            for (int k = 0; k < 2 && _steps == null; k++)
             {
                 bool loads = RoomRules.IsForLoading(m.Get_dung_hdr_tag(k));
                 _hides |= loads;
@@ -226,6 +242,10 @@ public sealed class Director
             else
                 _doors.Meet(_map, room, _hides);
             Place(room);
+            if (_steps is { } s)
+                (_frames, _room, _out, _inDoorway, _crossing, _switches, _thrown, arrives, _here, _active, _from, _upInState) =
+                    (s[0], s[1], s[2], s[3] != 0, s[4] != 0, (byte)s[5], (byte)s[6], arrives && s[7] != 0, s[8], s[9], s[10], s[11] != 0);
+            _steps = null;
         }
         Locate();
         if (room >= 0 && _here >= 0 && _map.Zones[_here].Room != room)
@@ -434,6 +454,9 @@ public sealed class Director
     private string[] _solid;
     // The floor was up already in the state loaded.
     private bool _upInState;
+    // How far Link was on it (see Save), null: not known.
+    private int[] _steps;
+    public readonly Leaving Leaving = new();
 
     // The joined floor Link is on, if any.
     private bool Find()
@@ -443,12 +466,12 @@ public sealed class Director
         var map = shown && m.player_is_indoors != 0 ? _maps.Find(x => x.Original(_loaded.Room) >= 0) : null;
         if (map == _map)
             return map != null;
+        // (From one floor on to the next: this one was not up in the state loaded.)
+        if (map == null || _map != null)
+            (_upInState, _steps) = (false, null);
         Leave();
         if (map == null)
-        {
-            _upInState = false;
             return false;
-        }
         (_map, _placed, _frames, _here, _active) = (map, false, 0, -1, -1);
         (_room, _layer, _out, _inDoorway, _crossing, _switches, _thrown) = (-1, -1, StepOut, false, false, 0, 0);
         _bars = new Bars(map);

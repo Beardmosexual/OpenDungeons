@@ -72,6 +72,7 @@ public sealed class Sparks
         0x0d => s.Timer2 != 0 ? Glow.Bolt : 0,                           // a buzzblob as it does
         0x40 => s.Frame != 4 ? Glow.Gold : 0,                            // the castle tower's barrier
         0x3a => Game.Memory.Get_sprite_head_dir(s.Slot) != 0 ? Glow.Bolt : 0,   // the Mad Batter's bolts, or the bat
+        0xe3 when s.VarE != 0 => 0,                                      // one in a tree, not seen until he runs into it
         0xe3 or 0xc8 => Glow.Fairy,                                      // fairies, the great one
         0xbf => Glow.Bolt,
         _ => 0,

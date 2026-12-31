@@ -29,6 +29,26 @@ public sealed class Locks
         _opens.Clear();
     }
 
+    /// <summary>What is looked at already and what is under way, for a state.</summary>
+    public string[] Save(FloorMap map) => new[] { $"{(_asked is { } a ? map.Doorways.IndexOf(a.Way) : -1)},{_asked?.Room ?? 0},{_wait},{_tries},{(_quick ? 1 : 0)}" }
+        .Concat(_done).Concat(_opens.Select(o => $"{o.Key}={o.Value}")).ToArray();
+
+    public void Restore(FloorMap map, string[] saved)
+    {
+        Clear();
+        if (map == null || saved is not { Length: > 0 })
+            return;
+        int[] now = saved[0].Split(',').Select(int.Parse).ToArray();
+        if (now.Length != 5 || now[0] >= map.Doorways.Count)
+            return;
+        (_asked, _wait, _tries, _quick) = (now[0] < 0 ? null : (map.Doorways[now[0]], now[1]), now[2], now[3], now[4] != 0);
+        foreach (string s in saved.Skip(1))
+            if (s.IndexOf('=') is >= 0 and var at)
+                _opens[s[..at]] = int.Parse(s[(at + 1)..]);
+            else
+                _done.Add(s);
+    }
+
     public static string Key(FloorMap map, Doorway way, int room) => $"{Progress.Key(map, way)}/{room:x}";
 
     /// <summary>

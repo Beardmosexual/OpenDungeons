@@ -140,8 +140,12 @@ public sealed class Outside
     private int Over(int x, int y)
     {
         int tx = (x >> 3) - _left, ty = (y >> 3) - _top;
-        return _indoors || tx < 0 || ty < 0 || tx >= Side || ty >= Side || !_covers[ty * Side + tx] ? 0 : _kinds[ty * Side + tx] == Solids.Under ? 2 : 1;
+        return _indoors || tx < 0 || ty < 0 || tx >= Side || ty >= Side || !_covers[ty * Side + tx] || IsBare(x, y) ? 0 : IsUnder(tx, ty)
+            || IsUnder(tx, ty - 1) || IsUnder(tx, ty + 1) || IsUnder(tx - 1, ty) || IsUnder(tx + 1, ty) ? 2 : 1;
     }
+
+    // (Light that went under a treetop does not come out on it a tile further in.)
+    private bool IsUnder(int tx, int ty) => tx >= 0 && ty >= 0 && tx < Side && ty < Side && _covers[ty * Side + tx] && _kinds[ty * Side + tx] == Solids.Under;
 
     private void Sort(Func<int, byte> tiles, int levels)
     {
@@ -163,10 +167,75 @@ public sealed class Outside
         if (now.AsSpan().SequenceEqual(_kinds.AsSpan(0, now.Length)) && _changes != 0 && _at == (_left, _top))
             return;
         now.CopyTo(_kinds, 0);
+        if (!_indoors)
+            Bare();
         _pegs = levels == 2 && Solids.HasPegs(now);
         _at = (_left, _top);
         _changes++;
     }
+
+    // Outdoors, the pixels of what is in the way that show the ground: a treetop is round, its tiles are not.
+    private const int Across = Side * Tile;
+    private readonly bool[] _bare = new bool[Across * Across];
+    private readonly Stack<int> _reached = new();
+    private byte[] _heads;
+
+    // From the open ground on, as far as nothing is drawn. (A hole in the middle of something is part of it.)
+    private void Bare()
+    {
+        Array.Clear(_bare);
+        _heads ??= Game.Data.Tables.Get<byte>("kOverworldAreaHeads").ToArray();
+        bool IsFree(int x, int y) => _kinds[(y >> 3) * Side + (x >> 3)] == Solids.Free;
+        void Reach(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= Across || y >= Across || _bare[y * Across + x] || IsFree(x, y) || !IsGround(x, y))
+                return;
+            _bare[y * Across + x] = true;
+            _reached.Push(y * Across + x);
+        }
+        for (int i = 0; i < Layer; i++)
+        {
+            if (_kinds[i] == Solids.Free)
+                continue;
+            int x = i % Side * Tile, y = i / Side * Tile;
+            for (int k = 0; k < Tile; k++)
+            {
+                if (y > 0 && IsFree(x, y - 1)) Reach(x + k, y);
+                if (y + Tile < Across && IsFree(x, y + Tile)) Reach(x + k, y + Tile - 1);
+                if (x > 0 && IsFree(x - 1, y)) Reach(x, y + k);
+                if (x + Tile < Across && IsFree(x + Tile, y)) Reach(x + Tile - 1, y + k);
+            }
+        }
+        while (_reached.TryPop(out int at))
+        {
+            int x = at % Across, y = at / Across;
+            Reach(x - 1, y);
+            Reach(x + 1, y);
+            Reach(x, y - 1);
+            Reach(x, y + 1);
+        }
+        _pictures.Clear();
+    }
+
+    // The 16 x 16 tiles around him, while the ground is looked for.
+    private readonly Dictionary<int, uint[]> _pictures = new();
+
+    private bool IsGround(int x, int y)
+    {
+        const int Big = 16, Area = 512;
+        int wx = _left * Tile + x, wy = _top * Tile + y, key = (wy / Big) << 16 | wx / Big & 0xffff;
+        if (!_pictures.TryGetValue(key, out var picture))
+        {
+            int tile = wx < 0 || wy < 0 ? -1 : Game.World.Overworld.TileAt(wx, wy), area = (wy / Area & 7) * 8 + (wx / Area & 7);
+            _pictures[key] = picture = tile < 0 ? null
+                : Game.Graphics.TilePixels((AreaId)(_heads[area] & 0x3f | (int)Game.World.OverworldArea & 0x40), tile);
+        }
+        return picture != null && picture[(wy % Big) * Big + wx % Big] >> 24 == 0;
+    }
+
+    private bool IsBare(int x, int y) =>
+        !_indoors && x >= _left * Tile && y >= _top * Tile && x < (_left + Side) * Tile && y < (_top + Side) * Tile
+        && _bare[(y - _top * Tile) * Across + x - _left * Tile];
 
     private (int, int) _at;
     private bool _pegs;
@@ -174,6 +243,6 @@ public sealed class Outside
     private byte At(int level, float x, float y)
     {
         int tx = ((int)x >> 3) - _left, ty = ((int)y >> 3) - _top;
-        return tx < 0 || ty < 0 || tx >= Side || ty >= Side ? Solids.Free : Solids.Within(_kinds[(_indoors ? level * Layer : 0) + ty * Side + tx], (int)x, (int)y);
+        return tx < 0 || ty < 0 || tx >= Side || ty >= Side || IsBare((int)x, (int)y) ? Solids.Free : Solids.Within(_kinds[(_indoors ? level * Layer : 0) + ty * Side + tx], (int)x, (int)y);
     }
 }

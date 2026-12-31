@@ -30,6 +30,31 @@ public sealed class Leaving
         _joined = big?.GetField("s_defs", Any)?.GetValue(null) as IDictionary;
     }
 
+    /// <summary>For a state: the room passed off, and one of the floor it passes for.</summary>
+    public int[] Save()
+    {
+        if (_floor == null || _joined == null)
+            return Array.Empty<int>();
+        foreach (DictionaryEntry e in _joined)
+            if ((int)e.Key != _next && e.Value.Equals(_floor))
+                return new[] { _next, (int)e.Key };
+        return Array.Empty<int>();
+    }
+
+    /// <summary>As it was when the state was saved.</summary>
+    public void Restore(int[] saved)
+    {
+        Clear();
+        _floor = null;
+        if (_joined == null || saved is not { Length: 2 } || !_joined.Contains(saved[1]))
+            return;
+        _floor = _joined[saved[1]];
+        if (saved[0] < 0)
+            return;
+        _own = _joined.Contains(saved[0]) ? _joined[saved[0]] : null;
+        _joined[_next = saved[0]] = _floor;
+    }
+
     /// <summary>After a game frame.</summary>
     public void After()
     {

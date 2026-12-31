@@ -28,6 +28,17 @@ public sealed class Loaded
     /// <summary>The game is at another moment.</summary>
     public void Clear() => _room = -1;
 
+    /// <summary>For a state.</summary>
+    public int[] Save() => new[] { _room, (int)(_sum >> 32), (int)_sum, _start, _low };
+
+    /// <summary>As it was when the state was saved; null: not known.</summary>
+    public void Restore(int[] saved)
+    {
+        _room = -1;
+        if (saved is { Length: 5 })
+            (_room, _sum, _start, _low) = (saved[0], (long)saved[1] << 32 | (uint)saved[2], saved[3], saved[4]);
+    }
+
     /// <summary>After a game frame.</summary>
     public void Step()
     {

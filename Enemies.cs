@@ -129,6 +129,16 @@ public sealed class Enemies
         return all.ToArray();
     }
 
+    /// <summary>The places in the game's list whose sprites the sword is kept from, on any map.</summary>
+    public static int[] SaveMarked() => Marked.Order().ToArray();
+
+    /// <summary>As they were when the state was saved.</summary>
+    public static void RestoreMarked(int[] saved)
+    {
+        Marked.Clear();
+        Marked.UnionWith(saved ?? Array.Empty<int>());
+    }
+
     /// <summary>The dead of the rooms Link was in lately, on any floor.</summary>
     public int[][] SaveDead() => _dead.Select(p => new[] { p.Key, p.Value }).ToArray();
 

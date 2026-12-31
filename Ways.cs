@@ -44,6 +44,13 @@ public sealed class Ways
             }
     }
 
+    /// <summary>The way he is on, for a state.</summary>
+    public int[] Save() => new[] { _last, _leaves, _drops ? 1 : 0, _plays ? 1 : 0 };
+
+    /// <summary>The game is at another moment: null, not known which way he was on.</summary>
+    public void Restore(int[] saved) =>
+        (_last, _leaves, _drops, _plays) = saved is { Length: 4 } ? (saved[0], saved[1], saved[2] != 0, saved[3] != 0) : (-1, -1, false, false);
+
     /// <summary>Before a game frame, first of all.</summary>
     public void Step(Progress progress)
     {

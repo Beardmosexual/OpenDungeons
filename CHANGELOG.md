@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.63
+
+Replays and loaded save states play on exactly as they were recorded in joined dungeons. A replay could drift off there and show things that never happened. Outdoors, a fairy hidden in a tree no longer gives it a pink glow, and the lantern's light follows the round shape of trees instead of stopping in squares. With a mod that has its own text box, the game's text no longer shows faintly behind it.
+
 ## 2.0.62
 
 Nothing flashes up outside the walls any more as the dungeon map opens, and the first times it opens are quicker.

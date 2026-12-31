@@ -181,6 +181,12 @@ public sealed class HudShape
         for (int y = 0; y < (Down - 2) * 8; y++)
             for (int x = 0; x < wide * 8; x++)
             {
+                // (A mod with a text box of its own has the game write the letters all the same, and leaves its box empty.)
+                if (x % 8 == 0 && IsBlank(box + (y / 8 + 1) * Columns + (from - left + x) / 8))
+                {
+                    x += 7;
+                    continue;
+                }
                 int at = Letters + (y / 8 * wide + x / 8) * 16 + y % 8 * 2, bit = 7 - x % 8;
                 if (((m.Byte(at) | m.Byte(at + 1)) >> bit & 1) != 0 && from + x < Width && top + 8 + y is >= 0 and < Height and var py)
                 {
@@ -203,6 +209,10 @@ public sealed class HudShape
         return Env?.GetValue(null) is not { } console || Video?.GetValue(console) is not ushort[] video
             || at < video.Length && (video[at] & Shape) == (tile & Shape);
     }
+
+    // Whether it has nothing there.
+    private static bool IsBlank(int at) =>
+        Env?.GetValue(null) is { } console && Video?.GetValue(console) is ushort[] video && at < video.Length && (video[at] & 0x3ff) == Blank;
 
     // What is drawn, in a color that is not known.
     private const int Unknown = 0x10000;

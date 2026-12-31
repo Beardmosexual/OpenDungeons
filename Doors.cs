@@ -39,9 +39,20 @@ public sealed class Doors
 
     private const int Spent = 1 << 20;
 
-    public void Restore(int[] saved)
+    /// <summary>What is under way, for a state too.</summary>
+    public int[] SaveNow() => new[] { _down, _inside, _wait, _given, _stuck, (_quick ? 1 : 0) | (_quiet ? 2 : 0) | (_own ? 4 : 0), _hiddenRoom }
+        .Concat(_hidden.SelectMany(h => new[] { h.Slot, h.Type })).ToArray();
+
+    public void Restore(int[] saved, int[] now)
     {
         Clear();
+        if (now is { Length: >= 7 })
+        {
+            (_down, _inside, _wait, _given, _stuck, _hiddenRoom) = (now[0], now[1], now[2], now[3], now[4], now[6]);
+            (_quick, _quiet, _own) = ((now[5] & 1) != 0, (now[5] & 2) != 0, (now[5] & 4) != 0);
+            for (int i = 7; i + 1 < now.Length; i += 2)
+                _hidden.Add((now[i], (ushort)now[i + 1]));
+        }
         foreach (int v in saved ?? Array.Empty<int>())
             if (v < 0) _chestShown.Add(-1 - v); else if (v >= Spent) _spent.Add((v - Spent >> 1, v & 1)); else _won.Add(v);
     }
