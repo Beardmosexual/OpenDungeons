@@ -168,6 +168,28 @@ public sealed class LiveMap
         (_apart, _middleX, _middleY, _down, _dragged, _onMap) = (apart, middleX, middleY, true, true, true);
     }
 
+    /// <summary>This much nearer (less than 1: away), what was at one place going to the other. Triforge reads the fingers itself.</summary>
+    public void Near(float by, float fromX, float fromY, float toX, float toY)
+    {
+        if (_map == null || _wide <= 0)
+            return;
+        float to = Math.Clamp(_zoom * by, 1, Most), turn = Zoom.IsMirrored ? -1 : 1;
+        by = to / _zoom;
+        float centerX = _area.X + _area.Width / 2f, centerY = _area.Y + _area.Height / 2f;
+        (_xTo, _yTo) = (((toX - centerX) * turn - (fromX - centerX) * turn * by) / _pixel + _x * by, (toY - centerY - (fromY - centerY) * by) / _pixel + _y * by);
+        (_zoomTo, _follows) = (to, false);
+        Hold();
+        (_zoom, _x, _y) = (_zoomTo, _xTo, _yTo);
+        (_down, _dragged, _onMap) = (true, true, true);
+    }
+
+    /// <summary>A floor up (1) or down (-1), by two fingers: letting them go is no touch.</summary>
+    public void Turn(int floors)
+    {
+        ChooseNext(-floors);
+        (_down, _dragged, _onMap) = (true, true, true);
+    }
+
     public void Choose(int floor)
     {
         if (_map == null)
@@ -461,6 +483,8 @@ public sealed class ForOthers
     public void TouchDungeonMap(float x, float y, bool down) => _map.Touch(x, y, down);
 
     /// <summary>Two fingers on it, in the same pixels: each time it is looked at while both are down, in place of <see cref="TouchDungeonMap"/>.</summary>
+    public void ZoomDungeonMap(float by, float fromX, float fromY, float toX, float toY) => _map.Near(by, fromX, fromY, toX, toY);
+    public void TurnDungeonMap(int floors) => _map.Turn(floors);
     public void PinchDungeonMap(float x, float y, float x2, float y2) => _map.Pinch(x, y, x2, y2);
 
     /// <summary>It still glides to what was touched: draw it again with the next picture.</summary>
@@ -491,7 +515,15 @@ public sealed class LiveMapPage : ModHdScreen
             _map.Nearer(input.NextTab || input.Wheel > 0);
         if (input.PressedAt is { } at)
         {
-            _map.Touch(at.X, at.Y, true);
+            if (Fingers.On(input) is not { } two)
+                _map.Touch(at.X, at.Y, true);
+            else
+            {
+                if (two.By != 1 || two.From != two.To)
+                    _map.Near(two.By, two.From.X, two.From.Y, two.To.X, two.To.Y);
+                if (two.Floor != 0)
+                    _map.Turn(two.Floor);
+            }
             (_last, _down) = (at, true);
         }
         else if (_down)

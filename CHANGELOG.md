@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.66
+
+The dungeon map is ready for fingers on any touch screen, not only the second one: pinch to zoom, one finger to move about, two fingers up or down to change the floor. This starts working with a Triforge update that is still to come.
+
 ## 2.0.65
 
 The dungeon map on the second screen is ready for two fingers: pinch to zoom, swipe up or down to change the floor. They work as soon as Triforge passes them on to mods.

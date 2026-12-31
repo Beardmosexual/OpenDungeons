@@ -11,6 +11,7 @@ public sealed class MapScreen : ModHdScreen
     // In the boards' large pixels, of which at least 640 x 360 fit the window.
     private const int LeastHigh = 360, SideCells = 150;
     private const float PanStep = 90, BeatsPerSecond = 15;
+    private const float Most = 4.2f;
     private const double Budget = 12, SlowDraw = .012;
 
     private readonly DungeonMap _map;
@@ -65,22 +66,34 @@ public sealed class MapScreen : ModHdScreen
         }
         _released |= !held;
 
-        if (input.NextTab || input.Wheel > 0)
+        // (Triforge makes a finger's way up or down into the wheel's, and two fingers' into the wheel's and the keys': where it tells of them, they are taken as they are.)
+        var finger = Fingers.AreTold && !input.MouseDown ? input.PressedAt : null;
+        if (finger != null)
+            _fingerAt = Age;
+        var two = Fingers.On(input);
+        int wheel = Age - _fingerAt < AfterFinger ? 0 : input.Wheel;
+        if (input.NextTab || wheel > 0)
             Zoom(1.6f);
-        if (input.PrevTab || input.Wheel < 0)
+        if (input.PrevTab || wheel < 0)
             Zoom(1 / 1.6f);
-        if (IsNear)
+        if (IsNear && two == null)
         {
             _xTo += ((input.Left ? 1 : 0) - (input.Right ? 1 : 0)) * (_mirrored ? -PanStep : PanStep);
             _yTo += ((input.Up ? 1 : 0) - (input.Down ? 1 : 0)) * PanStep;
         }
-        else if (input.Up || input.Down)
+        else if (two == null && (input.Up || input.Down))
             Choose(_chosen + (input.Down ? 1 : -1));
         if (input.Click)
             foreach (var (area, floor) in _rows)
                 if (area.Contains(input.Mouse))
                     Choose(floor);
-        Drag(input);
+        if (two is { } both)
+        {
+            Pinch(both.By, both.From, both.To);
+            if (both.Floor != 0)
+                Choose(_chosen - both.Floor);
+        }
+        Drag(two != null ? null : input.MouseDown ? input.Mouse : finger);
         if (IsNear && _wide > 0)
         {
             var (x0, y0, x1, y1) = _map.Scene.Reach(_chosen, _zoomTo, SceneWidth, SceneHeight);
@@ -143,7 +156,6 @@ public sealed class MapScreen : ModHdScreen
 
     private void Zoom(float by)
     {
-        const float Most = 4.2f;
         float to = Math.Clamp(_zoomTo * by, 1, Most);
         if (to < 1.05f)
             to = 1;
@@ -157,19 +169,44 @@ public sealed class MapScreen : ModHdScreen
         _zoomTo = to;
     }
 
-    private void Drag(UiInput input)
+    private const double AfterFinger = 1.5;
+    private double _fingerAt = -AfterFinger;
+    private Rectangle _sceneAt;
+
+    // Two fingers: nearer or away, with what is under them staying there.
+    private void Pinch(float by, Vector2 from, Vector2 at)
     {
-        if (!input.MouseDown || !IsNear)
+        if (_wide == 0 || by == 1 && from == at)
+            return;
+        // (From how it looks now, if it was still on its way.)
+        float to = Math.Clamp(_zoom * by, 1, Most), turn = _mirrored ? -1 : 1;
+        by = to / _zoom;
+        float centerX = _sceneAt.X + _sceneAt.Width / 2f, centerY = _sceneAt.Y + _sceneAt.Height / 2f;
+        (_xTo, _yTo) = (((at.X - centerX) * turn - (from.X - centerX) * turn * by) / _pixel + _x * by, (at.Y - centerY - (from.Y - centerY) * by) / _pixel + _y * by);
+        _zoomTo = to;
+        if (IsNear)
+        {
+            var (x0, y0, x1, y1) = _map.Scene.Reach(_chosen, _zoomTo, SceneWidth, SceneHeight);
+            (_xTo, _yTo) = (Math.Clamp(_xTo, x0, x1), Math.Clamp(_yTo, y0, y1));
+        }
+        else
+            (_xTo, _yTo) = (0, 0);
+        (_zoom, _x, _y) = (_zoomTo, _xTo, _yTo);
+    }
+
+    private void Drag(Point? at)
+    {
+        if (at is not { } now || !IsNear)
         {
             _held = null;
             return;
         }
         if (_held is { } from && _unit > 0)
         {
-            (_xTo, _yTo) = (_xTo + (input.Mouse.X - from.X) / (_mirrored ? -_pixel : _pixel), _yTo + (input.Mouse.Y - from.Y) / _pixel);
+            (_xTo, _yTo) = (_xTo + (now.X - from.X) / (_mirrored ? -_pixel : _pixel), _yTo + (now.Y - from.Y) / _pixel);
             (_x, _y) = (_xTo, _yTo);
         }
-        _held = input.Mouse;
+        _held = now;
     }
 
     // The window's pixels for one of the design's.
@@ -365,6 +402,7 @@ public sealed class MapScreen : ModHdScreen
     private void DrawScene(UiPainter p, Rectangle area, float u)
     {
         const int Highest = 1300;
+        _sceneAt = area;
         var view = new MapScene.View(_floor, _zoom, _x, _y);
         bool moves = _floor != _chosen || _zoom != _zoomTo || _x != _xTo || _y != _yTo;
         int coarse = (area.Height + Highest - 1) / Highest;
