@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.71
+
+In Parallel Worlds, bombing the floor above Blind lets the light in again, so the fight can start.
+
 ## 2.0.70
 
 In Parallel Worlds, lava and water under a floor show again (Nabooru's Hole). The room below had been painted over them.
