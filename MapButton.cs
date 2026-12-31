@@ -98,6 +98,9 @@ public sealed class MapButton
     /// <summary>He is played, on no stairs and in no door: what the game knows of the room is whole.</summary>
     public bool IsStill => Game.Memory.main_module_index == 7 && Game.Memory.submodule_index == 0 && (Game.Memory.dungeon_room_index & 0xff) != 0;
 
+    /// <summary>The game's room, also on the way from one to the next.</summary>
+    public int RoomNow => _director.Original(Game.Memory.dungeon_room_index);
+
     /// <summary>The game waits under a screen.</summary>
     public bool IsPaused => Environment.TickCount64 - _stepped > 200;
     private long _stepped;

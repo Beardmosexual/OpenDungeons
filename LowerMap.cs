@@ -67,6 +67,7 @@ public sealed class LowerMap
     {
         var p = (UiPainter)_painter.GetValue(page);
         var place = (Rectangle)_place.GetValue(page);
+        _map.Jumps = _drawAgain == null;
         if (!_map.Draw(p, place))
             p.Fill(place, Color.Black);
         if (_onFingers == null)

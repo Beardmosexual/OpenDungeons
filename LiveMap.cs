@@ -18,13 +18,18 @@ public sealed class LiveMap
     private readonly MapButton _button;
     private DungeonMap _map;
     private int _state, _dungeon = -1;
+    private bool _isAhead;
 
-    private int _chosen, _here = -1, _room = -1;
+    private int _chosen, _here = -1, _room = -1, _goesTo = -1;
     private float _floor, _zoom = 1, _zoomTo = 1, _x, _y, _xTo, _yTo;
     private bool _follows = true;
     private long _moved;
 
     public LiveMap(MapButton button) => _button = button;
+
+    /// <summary>Nobody draws it again before its time: what was touched is there at once then, instead of gliding there in a few steps.</summary>
+    public bool Jumps { get; set; }
+    private bool _jumped;
 
     /// <summary>It is still on its way to what was chosen: worth drawing again at once.</summary>
     public bool Moves { get; private set; }
@@ -39,7 +44,17 @@ public sealed class LiveMap
         }
         // (On stairs and in doors what the game knows is half of the old room, half of the new one: as it was, until he stands.)
         if (!_button.IsStill)
+        {
+            // (But the floor he is on his way to shows as soon as the game has it, not when he has arrived.)
+            if (_map != null && _button.RoomNow is var next && next != _goesTo && _map.Plan.FloorOf(_map.Plan.Shown(next)) is var floor and >= 0)
+            {
+                _goesTo = next;
+                if (floor != _here || _isAhead)
+                    (_chosen, _follows, _isAhead, _xTo, _yTo) = (floor, true, floor != _here, 0, 0);
+            }
             return _map != null;
+        }
+        (_goesTo, _isAhead) = (-1, false);
         int state = _button.State();
         if (_map == null || state != _state)
         {
@@ -96,9 +111,11 @@ public sealed class LiveMap
             }
     }
 
+    private bool _looked;
+
     private void Look(float byX, float byY)
     {
-        (_follows, _xTo, _yTo) = (false, _x + byX, _y + byY);
+        (_follows, _looked, _xTo, _yTo) = (false, true, _x + byX, _y + byY);
         Hold();
     }
 
@@ -265,6 +282,11 @@ public sealed class LiveMap
         Hold();
         float part = 1 - MathF.Exp((float)passed * -9);
         float To(float from, float to, float least) => Math.Abs(to - from) <= least ? to : from + (to - from) * part;
+        // (Link walked after is no jump: only another floor, another zoom or a place touched.)
+        _jumped = Jumps && (_floor != _chosen || _zoom != _zoomTo || _looked);
+        _looked = false;
+        if (_jumped)
+            (_floor, _zoom, _x, _y) = (_chosen, _zoomTo, _xTo, _yTo);
         _floor = To(_floor, _chosen, .004f);
         _zoom = To(_zoom, _zoomTo, .004f);
         (_x, _y) = (To(_x, _xTo, .4f), To(_y, _yTo, .4f));
@@ -312,8 +334,9 @@ public sealed class LiveMap
     private void Paint()
     {
         const int Highest = 900;
-        if (IsPainting)
+        if (IsPainting && !_jumped)
             return;
+        try { _painting?.Wait(); } catch (AggregateException) { }
         if (_painting != null)
         {
             if (_painting.IsCompletedSuccessfully)
@@ -342,12 +365,12 @@ public sealed class LiveMap
                 for (int row = 0; row < into.Length; row += w)
                     Array.Reverse(into, row, w);
         }
-        if (_front != null)
+        if (_front != null && !_jumped)
         {
             _painting = Task.Run(Do);
             return;
         }
-        // (The first one is waited for: there is nothing else to show.)
+        // (The first one is waited for: there is nothing else to show. So is what was just touched.)
         Do();
         (_front, _back, _frontWide, _backWide, _frontOf) = (_back, null, w, 0, new());
     }

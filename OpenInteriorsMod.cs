@@ -56,6 +56,7 @@ public sealed class OpenInteriorsMod : Mod
         director.Left = outside.Last;
         outside.Beside = () => director.Beside;
         var known = new Known(director.Original);
+        var redFloor = new RedFloor(director.Original);
 
         var steps = _steps = new Footsteps(maps);
 
@@ -91,6 +92,7 @@ public sealed class OpenInteriorsMod : Mod
             sparks.Step(Game.World.IsPlaying || Game.Memory.main_module_index == 0x0e);
             loaded.Step();
             known.After();
+            redFloor.After();
             director.After();
             if (!director.IsUp)
                 outside.After();
