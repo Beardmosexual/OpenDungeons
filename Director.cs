@@ -35,6 +35,7 @@ public sealed class Director
     private readonly Exits _exits = new();
     private readonly Warps _warps = new();
     private readonly Fairies _fairies = new();
+    private readonly Pipes _pipes = new();
     private readonly Arrivals _arrivals = new();
     private readonly Doorstep _doorstep = new();
     private readonly Pegs _pegs = new();
@@ -266,6 +267,7 @@ public sealed class Director
         {
             _keys.Step(_map, room, _ox, _oy);
             _fairies.Step(_map, _ox, _oy, _active);
+            _pipes.Step(_map, room, _ox, _oy);
         }
         foreach (int back in _enemies.Revived)
             _doors.Forget(_map, back);

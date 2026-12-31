@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.59
+
+Turtle Rock's pipes work every time, from both ends. Once ridden, a pipe let Link in at its first end only after he had left the floor and come back.
+
 ## 2.0.58
 
 Fairies that live in a room stay there until Link comes in. They used to fly off towards him while he was still rooms away, as from the secret room in Ganon's Tower.
