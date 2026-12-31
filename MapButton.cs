@@ -20,6 +20,9 @@ public sealed class MapButton
     private MapKey _last;
     private Buttons _taken;
 
+    private static readonly Func<InputArgs, Buttons> OpensMap =
+        typeof(InputArgs).GetProperty("MapButton") is { } it && it.PropertyType == typeof(Buttons) ? it.GetMethod.CreateDelegate<Func<InputArgs, Buttons>>() : null;
+
     public MapButton(Options options, Director director, Footsteps steps, Func<int, int> copy, Func<bool> keysMoved, Action<string> log,
         Action<Triforge.Presentation.Ui.UiPainter> under) =>
         (_options, _director, _steps, _copy, _keysMoved, _log, _under) = (options, director, steps, copy, keysMoved, log, under);
@@ -71,7 +74,8 @@ public sealed class MapButton
         }
         _taken = Buttons.None;
         // With an item on X, the map is on Select.
-        var button = Game.Memory.Byte(ItemOnX) != 0 && (Game.Memory.Byte(Features) & ItemButtons) != 0 ? Buttons.Select : Buttons.X;
+        // (Triforge 1.13.0 tells it itself: the player may have given the item on X a button of its own.)
+        var button = OpensMap?.Invoke(input) ?? (Game.Memory.Byte(ItemOnX) != 0 && (Game.Memory.Byte(Features) & ItemButtons) != 0 ? Buttons.Select : Buttons.X);
         if (!_options.HdMap || (input.Pressed & button) == 0 || (input.Held & Buttons.Start) != 0 || !CanOpen() || Now() is not { } map)
             return;
         _taken = button;

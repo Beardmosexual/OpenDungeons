@@ -75,6 +75,10 @@ public sealed class LiveMap
     // ---------------------------------------------------------------- the finger
 
     private readonly List<(Rectangle Area, Action Do)> _touch = new();
+
+    /// <summary>What can be touched, as it was drawn last: the boards' buttons, then the map itself (it follows Link again).</summary>
+    public IEnumerable<(Rectangle Area, Action Do)> Boxes => _touch.Append((_area, () => _follows = true));
+
     private Rectangle _area;
     private bool _down, _dragged, _onMap;
     private float _fromX, _fromY, _lastX, _lastY;
@@ -453,16 +457,20 @@ public sealed class LiveMap
         }
         x += 2;
         var rows = Enum.GetValues<DungeonMap.Row>().Where(w => !(w == DungeonMap.Row.Keys && _map.KeysBy == DungeonMap.KeyCount.Hidden || w == DungeonMap.Row.Boss && _map.Plan.Boss < 0)).ToArray();
-        int columns = (rows.Length + Lines - 1) / Lines, each = (r.Right - 8 - x) / columns;
+        int columns = (rows.Length + Lines - 1) / Lines;
+        string Say(DungeonMap.Row row) => row == DungeonMap.Row.Rooms && !_map.AllCounted ? "..." : _map.Total(row) is var n && n.All == 0 ? "-" : $"{n.Got}/{n.All}";
+        // Each column as wide as what it says, and the room left over shared between them.
+        var wide = Enumerable.Range(0, columns).Select(c => 17 + rows.Where((_, i) => i % columns == c).Max(w => Boards.WideOf(Say(w)))).ToArray();
+        int spare = Math.Clamp((r.Right - 8 - x - wide.Sum()) / columns, 2, 24);
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
-            int left = x + i % columns * each, middle = r.Y + 16 + i / columns * 18;
+            int left = x + wide.Take(i % columns).Sum(w => w + spare), middle = r.Y + 16 + i / columns * 18;
             var icon = row switch { DungeonMap.Row.Chests => pictures.Chest, DungeonMap.Row.Keys => pictures.Key, DungeonMap.Row.Doors => pictures.Door, DungeonMap.Row.Boss => pictures.Skull, _ => pictures.Rooms };
             b.Thing(icon, left + 8 - icon.Width / 2, middle - icon.Height / 2);
             bool known = row != DungeonMap.Row.Rooms || _map.AllCounted;
             var t = _map.Total(row);
-            b.Write(!known ? "..." : t.All == 0 ? "-" : $"{t.Got}/{t.All}", left + 17, middle - 4, !known || t.All == 0 ? Boards.Faint : t.IsDone ? Boards.Done : Boards.White);
+            b.Write(Say(row), left + 17, middle - 4, !known || t.All == 0 ? Boards.Faint : t.IsDone ? Boards.Done : Boards.White);
         }
     }
 }

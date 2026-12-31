@@ -25,6 +25,10 @@ public sealed class Options
     public bool HdMap { get => On("HdMap"); set => _settings.Set("HdMap", value); }
     /// <summary>The map's floors on the right and what is found on the left.</summary>
     public bool SwapMap { get => _settings.Get("SwapMap", false); set => _settings.Set("SwapMap", value); }
+    /// <summary>The live map is on the Map tab of Triforge's lower screen; off: Triforge's own.</summary>
+    public bool LowerMap { get => On("LowerMap"); set => _settings.Set("LowerMap", value); }
+    /// <summary>This Triforge has such a tab.</summary>
+    public bool HasLowerMap { get; set; }
     /// <summary>The map counts small keys with the Randomizer too.</summary>
     public bool MovedKeys { get => _settings.Get("MovedKeys", false); set => _settings.Set("MovedKeys", value); }
     public int Darkness { get => _settings.Get("Darkness", 94); set => _settings.Set("Darkness", value); }
@@ -53,7 +57,10 @@ public sealed class Options
         .Toggle("HD Dungeon Maps", () => HdMap, v => HdMap = v, "The map button shows the dungeon's real rooms. Off: the game's own map.")
         .Toggle("Swap Dungeon Map Panels", () => SwapMap, v => SwapMap = v, "Puts the floors on the right and the info on the left.", () => HdMap)
         .Toggle("Show Randomizer Key Count", () => MovedKeys, v => MovedKeys = v, "Counts the small keys you have and have used. Hidden with universal keys.", () => HdMap)
-        .Header("Light")
+        ;
+        if (HasLowerMap)
+            menu.Toggle("Dungeon Map on Lower Screen", () => LowerMap, v => LowerMap = v, "This map on the lower screen's Map tab. Off: Triforge's own.", () => HdMap);
+        menu.Header("Light")
         .Slider("Darkness", 50, 100, () => Darkness, v => Darkness = v, 2, "How dark unlit rooms and wall tops are.", v => $"{v} %")
         .Toggle("Light through doors", () => DoorLight, v => DoorLight = v, "Lit rooms light up dark ones.", () => Joined)
         .Toggle("Solid objects block light", () => SolidBlocks, v => SolidBlocks = v, "Walls, fences, pots and statues.")

@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.67
+
+With Triforge 1.13.0 and a lower screen, or a phone held upright, the Map tab shows this mod's dungeon map, live while you play. Touch a floor to look at it, + and - to zoom. For Triforge's own map there, turn off Dungeon Map on Lower Screen in this mod's options. The map also follows the button you chose for it.
+
 ## 2.0.66
 
 The dungeon map is ready for fingers on any touch screen, not only the second one: pinch to zoom, one finger to move about, two fingers up or down to change the floor. This starts working with a Triforge update that is still to come.
