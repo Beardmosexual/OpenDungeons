@@ -788,6 +788,14 @@ public sealed class Enemies
             }
     }
 
+    // What ends at the picture's edge in the game: fireballs, and the unseen things a guard sends out to look for Link (of his own kind,
+    // knowing who sent them). Held at the room's edge they would stay there for good, more and more of them.
+    private static bool IsPassing(Sprite s)
+    {
+        const int Guard = 0x41, Fireball = 0x55;
+        return (int)s.GameType == Fireball || (int)s.GameType == Guard && Game.Memory.sprite_C[s.Slot] != 0;
+    }
+
     // The game stops an enemy at a room's end; joined rooms have none. Doors are wall to those that mind walls.
     private void KeepIn(Zone z, Sprite s, Track t)
     {
@@ -796,7 +804,7 @@ public sealed class Enemies
             (t.LastX, t.LastY, t.Inside) = (s.X, s.Y, true);
         else if (t.Inside && s.State == SpriteState.Active)
         {
-            if (s.RemovedAtEdges)
+            if (s.RemovedAtEdges || IsPassing(s))
                 s.State = SpriteState.Inactive;
             else
                 (s.X, s.Y) = (t.LastX, t.LastY);
@@ -862,6 +870,7 @@ public sealed class Enemies
     // Floors that fall away begin to once on the screen, which in the game they are as Link comes in.
     private void Aim()
     {
+        const int FirstFishHole = 16, LastFishHole = 19, FishNow = 128, FishLater = 255, MostFish = 5;
         const int Cannons = 2, OnScreen = 0x40, Half = 256;
         var m = Game.Memory;
         foreach (var s in _spawners.Where(s => s.Slot >= 0))
@@ -871,11 +880,23 @@ public sealed class Enemies
             // The game takes the tiles out of the room it has at hand, which can be the next one within a frame: none falls while Link is in a doorway.
             if (s.Type is >= FirstFloor and <= LastFloor && m.overlord_gen2[s.Slot] == 0 && _inDoorway)
                 m.overlord_gen2[s.Slot] = 1;
+            // The holes fish come out of: the game means to stop at five, but counts another enemy, so only its sixteen places held them
+            // back. A joined floor has many more places, and they filled every one of them. Another try a little later.
+            if (s.Type is >= FirstFishHole and <= LastFishHole && m.overlord_gen2[s.Slot] == FishNow && FishIn(s) >= MostFish)
+                m.overlord_gen2[s.Slot] = FishLater;
             if (s.Type != Cannons)
                 continue;
             (m.byte_7E0FB0, m.byte_7E0FB1) = ((byte)((_ox + s.X) >> 8), (byte)((_oy + s.Y - Half) >> 8));
             int x = m.BG2HOFS_copy2 + OnScreen, y = m.BG2VOFS_copy2 + OnScreen, i = s.Slot;
             (m.overlord_x_lo[i], m.overlord_x_hi[i], m.overlord_y_lo[i], m.overlord_y_hi[i]) = ((byte)x, (byte)(x >> 8), (byte)y, (byte)(y >> 8));
         }
+    }
+
+    // The fish out of the holes (Pirogusu) that are in a hole's room.
+    private int FishIn(Spawner hole)
+    {
+        const int Fish = 0x94, Bits = 9;
+        return Game.Actors.Sprites.Count(f => (int)f.GameType == Fish && f.State != SpriteState.Inactive
+            && (f.X - _ox) >> Bits == hole.X >> Bits && (f.Y - _oy) >> Bits == hole.Y >> Bits);
     }
 }

@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.56
+
+In Swamp Palace, no more than five fish at a time come out of the holes of a room. They used to keep coming until there were a hundred and more. Fireballs no longer hang in the air at a room's edge, and what guards look for Link with goes away again instead of piling up unseen.
+
 ## 2.0.55
 
 The HD dungeon map shows the platforms and skull pots that lie over the walls of dark rooms, as on Turtle Rock's B2, pots that were missing in the Castle Tower and the Palace of Darkness, and the stairs in Eastern Palace's dark room. In the Sanctuary, Zelda stops beside the priest again instead of walking on past him.
