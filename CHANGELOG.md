@@ -2,7 +2,7 @@
 
 ## 2.0.72
 
-The light of the sword's beam ends as the beam hits something and takes the beam's color, once the next version of Beardmo's Immersive Hyrule draws that beam. On its own, this mod looks and plays as before.
+A sword beam drawn by another mod can now have light in the beam's own color, which ends as the beam hits something. On its own, this mod looks and plays as before.
 
 ## 2.0.71
 
@@ -110,7 +110,7 @@ Made ready for Triforge 1.11.0. With its new option "Mirrored dungeons" (and the
 
 ## 2.0.45
 
-With Beardmo's Immersive Hyrule on, light no longer falls on the broken edge of a pit, where it stood as bright bars.
+With another graphics mod on, light no longer falls on the broken edge of a pit, where it stood as bright bars.
 
 ## 2.0.44
 
