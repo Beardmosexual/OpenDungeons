@@ -256,6 +256,16 @@ public sealed class Sparks
             {
                 // The sword's beam turns around its place; where Somaria's hits is of its color.
                 _effect = type == 0x04 && _from.TryGetValue(200 + i, out var before) ? before : type == 0x3c ? _sparkles[i].Value : EffectOfWeapon(type);
+                bool own = _effect == Effect.SwordBeam && IsBeamOwn();
+                if (own && type == 0x04)
+                {
+                    // Its light ends with it: the burst has its own.
+                    _lit.Remove(200 + i);
+                    _now.Add(200 + i);
+                    continue;
+                }
+                if (own)
+                    glow = m.link_sword_type switch { 3 => Glow.Red, 4 => Glow.Gold, _ => Glow.Beam };
                 int middle = type is 0x0c or 0x30 ? 0 : type is 0x04 or 0x3c or 0x31 ? 4 : 8;
                 // (The powder's cloud is drawn up and left of its place.)
                 var (mx, my) = type == 0x1a ? (-2, -9) : (middle, middle);
@@ -378,6 +388,9 @@ public sealed class Sparks
             if (m.bombos_arr3[i] != Burst)
                 Set(420 + i, m.bombos_x_coord[i], m.bombos_y_coord[i], Glow.Fire, m.link_is_on_lower_level, -1);
     }
+
+    // Beardmo's Immersive Hyrule draws the sword's beam in the sword's color and says so. The game's own is blue with every sword.
+    private static bool IsBeamOwn() => (AppContext.GetData("ImmersiveHyrule.IsSwordBeamOwn") as Func<bool>)?.Invoke() == true;
 
     // The Master Sword and those after it.
     private static bool Mighty(GameMemory m) => m.link_sword_type is >= 2 and <= 4;

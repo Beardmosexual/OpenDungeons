@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.72
+
+The light of the sword's beam ends as the beam hits something and takes the beam's color, once the next version of Beardmo's Immersive Hyrule draws that beam. On its own, this mod looks and plays as before.
+
 ## 2.0.71
 
 In Parallel Worlds, bombing the floor above Blind lets the light in again, so the fight can start.

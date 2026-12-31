@@ -1015,7 +1015,9 @@ public sealed class Shade
     /// <summary>Draws it over the game's picture. (With the HUD; the map does it itself while it is seen through.)</summary>
     public void Paint(UiPainter p)
     {
-        if (!_on)
+        // Another mod may hold the dark back while it shows a picture of its own, such as the room he has just left.
+        float seen = AppContext.GetData("OpenDungeons.DarkShown") is float shown ? shown : 1;
+        if (!_on || seen <= 0)
             return;
         bool made = Make();
         if (_patches.Count == 0)
@@ -1030,8 +1032,8 @@ public sealed class Shade
         if (whole && !made && _laid == (to, _view))
         {
             foreach (var (place, color) in _behind)
-                p.Fill(place, color);
-            _sheet.Draw(p, to);
+                p.Fill(place, color * seen);
+            _sheet.Draw(p, to, seen);
             return;
         }
         _behind.Clear();
@@ -1048,7 +1050,7 @@ public sealed class Shade
             int px = to.X + (int)MathF.Round(l * sx), py = to.Y + (int)MathF.Round(t * sy);
             int w = to.X + (int)MathF.Round(r * sx) - px, h = to.Y + (int)MathF.Round(b * sy) - py;
             if (w > 0 && h > 0)
-                p.Fill(new Rectangle(px, py, w, h), c);
+                p.Fill(new Rectangle(px, py, w, h), c * seen);
         }
         // The parts of one of the HUD's pixels that show what is behind it.
         void FillBehind(int x, int y, Color c, bool light)
@@ -1056,7 +1058,7 @@ public sealed class Shade
             for (int parts = _hud.Behind(x - HudX, y, light), i = 0; parts >> i != 0; i++)
                 if ((parts >> i & 1) != 0 && Part(to.X + x * sx, to.Y + y * sy, sx, sy, i, light) is { Width: > 0, Height: > 0 } q)
                 {
-                    p.Fill(q, c);
+                    p.Fill(q, c * seen);
                     if (whole)
                         _behind.Add((q, c));
                 }
@@ -1071,7 +1073,7 @@ public sealed class Shade
             var c = a.Paint is { } paint ? paint : a.Of != 0 ? new Color((int)(a.Alpha * red), (int)(a.Alpha * green), (int)(a.Alpha * blue), 0) : new Color(0, 0, 0, (int)(a.Alpha * 255));
             if (zoom is { } part)
             {
-                FillNear(p, to, part, l, t, r, b, c);
+                FillNear(p, to, part, l, t, r, b, c * seen);
                 continue;
             }
             // Around the HUD's own pixels, row by row where it has some.
@@ -1097,7 +1099,7 @@ public sealed class Shade
             }
         }
         if (whole)
-            _sheet.Draw(p, to);
+            _sheet.Draw(p, to, seen);
     }
 
     private readonly Sheet _sheet = new();

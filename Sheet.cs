@@ -46,7 +46,8 @@ public sealed class Sheet
         int Under(int v) => (v * left255 + 127) / 255;
     }
 
-    public void Draw(UiPainter p, Rectangle to)
+    /// <param name="part">How much of it is seen, from 0 to 1.</param>
+    public void Draw(UiPainter p, Rectangle to, float part = 1)
     {
         var batch = (SpriteBatch)Batch.GetValue(p);
         if (_new)
@@ -63,7 +64,7 @@ public sealed class Sheet
         }
         batch.End();
         Begin.Invoke(p, Sharp);
-        batch.Draw(_textures[_turn], to, Color.White * p.Alpha);
+        batch.Draw(_textures[_turn], to, Color.White * (p.Alpha * part));
         batch.End();
         Begin.Invoke(p, Soft);
     }
