@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.57
+
+Teleporters take Link along on the first step. Before, the camera could slide to the edge of the room first, and only while he kept walking.
+
 ## 2.0.56
 
 In Swamp Palace, no more than five fish at a time come out of the holes of a room. They used to keep coming until there were a hundred and more. Fireballs no longer hang in the air at a room's edge, and what guards look for Link with goes away again instead of piling up unseen.

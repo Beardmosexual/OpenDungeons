@@ -33,6 +33,7 @@ public sealed class Director
     private readonly InHand _hand;
     private readonly Loaded _loaded;
     private readonly Exits _exits = new();
+    private readonly Warps _warps = new();
     private readonly Arrivals _arrivals = new();
     private readonly Doorstep _doorstep = new();
     private readonly Pegs _pegs = new();
@@ -311,7 +312,11 @@ public sealed class Director
     public void Send() => _painter.Send();
 
     /// <summary>After it, first of all.</summary>
-    public void Back() => _scenes.Back();
+    public void Back()
+    {
+        _warps.After(_exits.IsOut ? null : _map, _ox, _oy);
+        _scenes.Back();
+    }
 
     /// <summary>After a game frame: what shows.</summary>
     public void After()
