@@ -34,27 +34,22 @@ public sealed class DungeonMap
     {
         public int Floor;
         public MapRoom Room;
-        public uint[] Picture;
-        public Task<MapShape> Shape;
-        public Task<MapTile> Tile;
+        public MapKey Key;
         public bool Counted, Done;
     }
 
     private readonly List<Work> _work = new();
     private readonly MapArt _art;
-    private readonly Func<int, int> _kept;
-    private readonly Func<int, int> _been;
-    private (long R, long G, long B, long Count) _edge;
 
     /// <param name="kept">What is kept of a room of the game.</param>
     /// <param name="keysOf">The dungeons its small keys are for: the castle and its sewers share theirs.</param>
     /// <param name="been">The quarters of it he has been in.</param>
     public DungeonMap(MapPlan plan, MapArt art, MapPictures pictures, Func<int, int> kept, Func<int, int> been, (int Room, int X, int Y) link, KeyCount keys, IReadOnlyList<MapPlan> keysOf)
     {
-        (Plan, _art, _kept, _been, KeysBy) = (plan, art, kept, been, keys);
+        (Plan, _art, KeysBy) = (plan, art, keys);
         var m = Game.Memory;
         int bit = 0x8000 >> plan.Dungeon;
-        (HasMap, HasCompass, HasBigKey) = ((m.link_dungeon_map & bit) != 0, (m.link_compass & bit) != 0, (m.link_bigkey & bit) != 0);
+        (HasMap, HasCompass, HasBigKey) = (HasMapOf(plan), (m.link_compass & bit) != 0, (m.link_bigkey & bit) != 0);
         BossDone = plan.Dungeon switch
         {
             Tower => m.sram_progress_indicator >= AgahnimGone,
@@ -62,14 +57,14 @@ public sealed class DungeonMap
             _ => plan.Boss >= 0 && (kept(plan.Boss) & BossBeaten) != 0,
         };
         if (keys == KeyCount.Held)
-            _held = Held(keysOf, kept);
+            _held = Held(keysOf, kept, art);
         Scene = new MapScene(plan.Width, plan.Height, plan.Floors.Count);
         Found = new Tally[plan.Floors.Count, Rows];
         Counted = new bool[plan.Floors.Count];
 
         int shown = plan.Shown(link.Room);
         Here = plan.FloorOf(shown);
-        var facts = plan.Floors.SelectMany(f => f.Rooms).ToDictionary(r => r.Room, r => new MapFacts(r.Room, Game.World.Rooms[(RoomId)r.Room].Original));
+        var facts = plan.Floors.SelectMany(f => f.Rooms).ToDictionary(r => r.Room, art.Facts);
         for (int f = 0; f < plan.Floors.Count; f++)
         {
             var level = Scene.Levels[f];
@@ -105,21 +100,28 @@ public sealed class DungeonMap
                             int qx = x + q % 2 * 256, qy = y + q / 2 * 256;
                             box = (Math.Min(box.X0, qx), Math.Min(box.Y0, qy), Math.Max(box.X1, qx + 256), Math.Max(box.Y1, qy + 256));
                         }
-                _work.Add(new Work { Floor = f, Room = room });
+                _work.Add(new Work { Floor = f, Room = room, Key = KeyOf(plan, art, f, room, now, been(room.Room)) });
             }
             if (box.X1 > 0)
                 level.Box = box;
             if (f == BossFloor)
                 Found[f, (int)Row.Boss] = new(BossDone ? 1 : 0, 1);
         }
+        // (What is ready from before is there from the start.)
+        foreach (var work in _work)
+            Finish(work);
     }
 
+    private static bool HasMapOf(MapPlan plan) => (Game.Memory.link_dungeon_map & 0x8000 >> plan.Dungeon) != 0;
+
+    /// <summary>What a room of a floor is to look like now.</summary>
+    public static MapKey KeyOf(MapPlan plan, MapArt art, int floor, MapRoom room, int kept, int been) => art.Key(room, kept, been, HasMapOf(plan), floor == plan.Floors.Count - 1);
+
     // The small keys Link has here and the doors he opened with one, of all there are. (Where they were found is not known.)
-    private static Tally Held(IReadOnlyList<MapPlan> plans, Func<int, int> kept)
+    private static Tally Held(IReadOnlyList<MapPlan> plans, Func<int, int> kept, MapArt art)
     {
         const int NoKeys = 0xff;
-        var facts = plans.SelectMany(p => p.Floors).SelectMany(f => f.Rooms).Select(r => r.Room).Distinct()
-            .ToDictionary(r => r, r => new MapFacts(r, Game.World.Rooms[(RoomId)r].Original));
+        var facts = plans.SelectMany(p => p.Floors).SelectMany(f => f.Rooms).DistinctBy(r => r.Room).ToDictionary(r => r.Room, art.Facts);
         int all = facts.Values.Sum(f => f.Keys(0).All), used = facts.Values.Sum(f => f.Doors(facts.GetValueOrDefault, kept, true).Got);
         int has = Game.Memory.link_num_keys is var n && n == NoKeys ? 0 : n;
         return new(Math.Min(all, has + used), all);
@@ -131,48 +133,47 @@ public sealed class DungeonMap
     /// <summary>Goes on with its rooms for some milliseconds, from the chosen floor down, then the ones above.</summary>
     public void Step(int chosen, double milliseconds)
     {
+        if (IsReady)
+            return;
+        int atOnce = Math.Max(1, Environment.ProcessorCount - 1);
         var clock = Stopwatch.StartNew();
-        foreach (var work in _work.Where(w => !w.Done))
-            Finish(work);
-        foreach (var work in _work.Where(w => w.Picture == null && !w.Done).OrderBy(w => w.Floor >= chosen ? w.Floor - chosen : 100 + chosen - w.Floor).ToList())
+        foreach (var work in _work.Where(w => !w.Done).OrderBy(w => w.Floor >= chosen ? w.Floor - chosen : 100 + chosen - w.Floor).ToList())
         {
-            if (clock.Elapsed.TotalMilliseconds >= milliseconds)
-                return;
-            work.Shape ??= _art.Shape(work.Room);
-            if (_been(work.Room.Room) != 0 && clock.Elapsed.TotalMilliseconds < milliseconds)
-                work.Picture = _art.Now(work.Room.Room, _kept(work.Room.Room));
+            while (clock.Elapsed.TotalMilliseconds < milliseconds && _art.Go(work.Room, work.Key, atOnce)) { }
+            Finish(work);
         }
     }
 
     private void Finish(Work work)
     {
-        if (work.Shape is not { IsCompleted: true })
-            return;
-        int been = _been(work.Room.Room);
-        var shape = work.Shape.Result;
-        if (!work.Counted)
+        var shape = _art.Shape(work.Room);
+        if (!work.Counted && shape != null)
         {
             work.Counted = true;
-            Found[work.Floor, (int)Row.Rooms] += new Tally(shape.Quarters.Count(q => (q & been) != 0), shape.Quarters.Count);
+            Found[work.Floor, (int)Row.Rooms] += new Tally(shape.Quarters.Count(q => (q & work.Key.Been) != 0), shape.Quarters.Count);
             Counted[work.Floor] = _work.TrueForAll(w => w.Floor != work.Floor || w.Counted);
         }
-        if (been == 0 && !HasMap)
-            work.Done = true;
-        else if (been == 0 || work.Picture != null)
+        if (!work.Key.Shows)
         {
-            bool lowest = work.Floor == Plan.Floors.Count - 1;
-            work.Tile ??= Task.Run(() => new MapTile(shape, work.Picture, i => (shape.Quarters[i] & been) != 0, HasMap, lowest));
-            if (!work.Tile.IsCompleted)
-                return;
-            var tile = work.Tile.Result;
-            Scene.Levels[work.Floor].Tiles[work.Room.X - Plan.Column, work.Room.Y - Plan.Row] = tile;
-            _edge = (_edge.R + tile.Edge.R, _edge.G + tile.Edge.G, _edge.B + tile.Edge.B, _edge.Count + tile.Edge.Count);
-            if (_edge.Count > 0)
-                foreach (var level in Scene.Levels)
-                    level.Edge = ((int)(_edge.R / _edge.Count), (int)(_edge.G / _edge.Count), (int)(_edge.B / _edge.Count));
-            work.Done = true;
-            Version++;
+            work.Done = work.Counted;
+            return;
         }
+        // (One from before stays until the new one is there.)
+        var tile = _art.Tile(work.Room, work.Key, out bool isNew);
+        work.Done = isNew && work.Counted;
+        ref var shown = ref Scene.Levels[work.Floor].Tiles[work.Room.X - Plan.Column, work.Room.Y - Plan.Row];
+        if (tile == shown)
+            return;
+        shown = tile;
+        Version++;
+        var edge = (R: 0L, G: 0L, B: 0L, Count: 0L);
+        foreach (var level in Scene.Levels)
+            foreach (var t in level.Tiles)
+                if (t != null)
+                    edge = (edge.R + t.Edge.R, edge.G + t.Edge.G, edge.B + t.Edge.B, edge.Count + t.Edge.Count);
+        if (edge.Count > 0)
+            foreach (var level in Scene.Levels)
+                level.Edge = ((int)(edge.R / edge.Count), (int)(edge.G / edge.Count), (int)(edge.B / edge.Count));
     }
 
     public bool IsReady => _work.TrueForAll(w => w.Done);

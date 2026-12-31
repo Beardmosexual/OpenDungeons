@@ -128,23 +128,40 @@ public sealed class Dwellers
         }
     }
 
-    /// <summary>Puts a room's crystal switches into a picture of it (a room a side), red or blue as they are now.</summary>
-    public static void AddSwitches(int room, uint[] picture)
+    /// <summary>Has the game make the pictures of the crystal switches, which takes it a while the first time.</summary>
+    public static void Blue()
     {
-        const int Side = Sight.Side;
-        foreach (var p in Floors.Now(room).Sprites.Where(p => p.Type == Switch && !p.IsKeyDrop && p.B1 < Unseen))
+        if (Game.Sprites[(SpriteId)Switch].Pictures.Frame(0, 2) is { } frame)
+            Blue(frame.Image);
+    }
+
+    public static bool HasSwitches(int room) => SwitchesOf(room).Any();
+
+    private static IEnumerable<RoomSprite> SwitchesOf(int room) => Floors.Now(room).Sprites.Where(p => p.Type == Switch && !p.IsKeyDrop && p.B1 < Unseen);
+
+    /// <summary>A room's crystal switches, red or blue as they are now, and where they are in a picture of it (a room a side).</summary>
+    public static List<(uint[] Pixels, int Width, int X, int Y)> Switches(int room)
+    {
+        var there = new List<(uint[], int, int, int)>();
+        foreach (var p in SwitchesOf(room))
         {
             if (Game.Sprites[(SpriteId)Switch].Pictures.Frame(0, 2) is not { } frame)
-                return;
+                break;
             var image = Game.Memory.orange_blue_barrier_state != 0 ? Blue(frame.Image) : frame.Image;
-            var pixels = image.GetPixels();
-            int left = p.X * 16 - frame.OriginX, top = p.Y * 16 - frame.OriginY;
-            for (int i = 0; i < image.Width * image.Height; i++)
-            {
-                int x = left + i % image.Width, y = top + i / image.Width;
-                if (pixels[i] >> 24 >= 128 && x is >= 0 and < Side && y is >= 0 and < Side)
-                    picture[y * Side + x] = pixels[i] | 0xff000000;
-            }
+            there.Add((image.GetPixels(), image.Width, p.X * 16 - frame.OriginX, p.Y * 16 - frame.OriginY));
+        }
+        return there;
+    }
+
+    /// <summary>Puts one into such a picture.</summary>
+    public static void Put(uint[] picture, (uint[] Pixels, int Width, int X, int Y) one)
+    {
+        const int Side = Sight.Side;
+        for (int i = 0; i < one.Pixels.Length; i++)
+        {
+            int x = one.X + i % one.Width, y = one.Y + i / one.Width;
+            if (one.Pixels[i] >> 24 >= 128 && x is >= 0 and < Side && y is >= 0 and < Side)
+                picture[y * Side + x] = one.Pixels[i] | 0xff000000;
         }
     }
 

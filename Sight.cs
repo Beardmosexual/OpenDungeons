@@ -12,7 +12,7 @@ public sealed class Sight
     private const int Tiles = 64, Tile = 8, Pattern = 8, Progressed = 0xfff0, Chests = 0xff0, Doors = 0xf000, Beside = 0xf00;
     // The game's drawings of a block to push, a torch and a lit one, and the tiles the colored blocks go up and down by.
     private const int Block = 0xe52, Torch = 0xec2, LitTorch = 0xeca, FirstPeg = 0x1d0, LastPeg = 0x1d7, UpDown = 4;
-    private const string TileData = "kPredefinedTileData";
+    internal const string TileData = "kPredefinedTileData";
 
     private readonly Options _options;
     public Sight(Options options) => _options = options;
@@ -22,32 +22,36 @@ public sealed class Sight
 
     public static bool HasPegs(int room) => Game.World.Rooms[(RoomId)room].Original.Objects.SelectMany(l => l).Any(o => o.StretchableId.ToString().Contains("PegBlock"));
 
-    private static int PatternAt(int room) => (Game.World.Rooms[(RoomId)room].Original.Floor2 << 4 >> 1) * 2;
+    private static int PatternAt(RoomDefinition d) => (d.Floor2 << 4 >> 1) * 2;
 
     /// <summary>The tiles of the pattern under a room.</summary>
-    public static HashSet<ushort> PatternOf(int room)
+    public static HashSet<ushort> PatternOf(int room) => PatternOf(Game.World.Rooms[(RoomId)room].Original, Game.Data.Assets.Get(TileData));
+
+    private static HashSet<ushort> PatternOf(RoomDefinition d, byte[] data)
     {
-        var data = Game.Data.Assets.Get(TileData);
-        return Enumerable.Range(0, Pattern).Select(i => BitConverter.ToUInt16(data, PatternAt(room) + i * 2)).ToHashSet();
+        return Enumerable.Range(0, Pattern).Select(i => BitConverter.ToUInt16(data, PatternAt(d) + i * 2)).ToHashSet();
     }
 
     /// <summary>Its picture, a room a side. <paramref name="kept"/>: see <see cref="Kept"/>; <paramref name="turned"/>: the crystal
-    /// switches are; <paramref name="floor"/>: tiles that are floor for sure, if known; <paramref name="tops"/>: whether the tops of its
-    /// walls are dark, null for what the player chose; <paramref name="other"/>: pixels that are not as the game draws them.</summary>
-    public uint[] Of(int room, int kept, bool turned, bool[] floor, bool? tops = null, Dictionary<int, uint> other = null)
+    /// switches are; <paramref name="floor"/>: tiles that are floor for sure, if known; the tops of its walls
+    /// are dark if the player chose so.</summary>
+    public uint[] Of(int room, int kept, bool turned, bool[] floor)
     {
         var d = Game.World.Rooms[(RoomId)room].Original;
         MadeOfPattern(room, d);   // (while the pattern is the game's own)
         var assets = Game.Data.Assets;
         var before = assets.Get(TileData);
-        var data = (byte[])before.Clone();
-        if (turned)
-            for (int i = 0; i + 1 < data.Length; i += 2)
-                if ((BitConverter.ToUInt16(data, i) & 0x3ff) is >= FirstPeg and <= LastPeg)
-                    data[i] ^= UpDown;
+        var data = Turned(before, turned);
         try
         {
-            return AsKept(room, d, kept, () => Draw(room, d, data, floor, tops ?? _options.DarkTops, other));
+            return AsKept(room, d, kept, () => Draw(room, d, data, floor, _options.DarkTops, _options.Darkness / 100f, null, With, () => RoomTiles.Drawn(d)));
+            uint[] With(Func<int, ushort> pattern, int width, int height)
+            {
+                assets.Replace(TileData, Patterned(data, d, pattern));
+                var picture = Game.Graphics.RoomPicture((RoomId)room, 0, 0, width, height).GetPixels();
+                assets.Replace(TileData, data);
+                return picture;
+            }
         }
         finally
         {
@@ -55,8 +59,30 @@ public sealed class Sight
         }
     }
 
+    // The game's tiles with the colored blocks up that are down, and the other way round.
+    internal static byte[] Turned(byte[] tiles, bool turned)
+    {
+        var data = (byte[])tiles.Clone();
+        if (turned)
+            for (int i = 0; i + 1 < data.Length; i += 2)
+                if ((BitConverter.ToUInt16(data, i) & 0x3ff) is >= FirstPeg and <= LastPeg)
+                    data[i] ^= UpDown;
+        return data;
+    }
+
+    // The same with another pattern under the room; null for its own.
+    internal static byte[] Patterned(byte[] data, RoomDefinition d, Func<int, ushort> pattern)
+    {
+        if (pattern == null)
+            return data;
+        var changed = (byte[])data.Clone();
+        for (int i = 0; i < Pattern; i++)
+            BitConverter.GetBytes(pattern(i)).CopyTo(changed, PatternAt(d) + i * 2);
+        return changed;
+    }
+
     /// <summary>What a drawing of a room gives with the room as it is kept (see <see cref="Kept"/>), not as the one Link is in.</summary>
-    internal static uint[] AsKept(int room, RoomDefinition d, int kept, Func<uint[]> draw)
+    internal static T AsKept<T>(int room, RoomDefinition d, int kept, Func<T> draw)
     {
         var m = Game.Memory;
         var was = (m.dungeon_room_index, m.dung_savegame_state_bits, m.dung_door_opened, m.dung_door_opened_incl_adjacent, m.dung_cur_door_idx,
@@ -82,35 +108,53 @@ public sealed class Sight
         }
     }
 
-    private static readonly Dictionary<int, Dictionary<int, uint[]>> s_made = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Dictionary<int, uint[]>> s_made = new();
 
-    private static Dictionary<int, uint[]> MadeOfPattern(int room, RoomDefinition d) =>
-        s_made.TryGetValue(room, out var known) ? known : s_made[room] = MapArt.Made(d, PatternOf(room));
+    internal static Dictionary<int, uint[]> MadeOfPattern(int room, RoomDefinition d) =>
+        s_made.TryGetValue(room, out var known) ? known : s_made[room] = RoomTiles.Made(d, PatternOf(room));
 
-    /// <summary>Whether a room's upper level is put over its lower one (see <see cref="MapArt.PutUpperOver"/>).</summary>
+    /// <summary>Whether a room's upper level is put over its lower one (see <see cref="RoomTiles.PutUpperOver"/>).</summary>
     internal static bool IsUpperOver(RoomDefinition d) =>
         d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off && d.Effect != RoomEffect.MovingFloor;
 
-    // The game's own picture has its lower level over the upper one: it is put under it here, and a pattern that is a pit is left out.
-    private uint[] Draw(int room, RoomDefinition d, byte[] data, bool[] floor, bool tops, Dictionary<int, uint> other)
+    private static bool HasNoPattern(int room, RoomDefinition d) =>
+        d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off || Tops.IsTowerRoom(room);
+
+    // Two drawings of the game's as a pattern. (A drawing goes down, then right; a pattern right, then down.)
+    private static Func<int, ushort> PairOf(byte[] data, int a, int b) => i => BitConverter.ToUInt16(data, ((i % 4 < 2 ? a : b) >> 1) * 2 + (i % 2 * 2 + i / 4) * 2);
+
+    private static readonly int[] CapColors = { 0x0800, 0x2800 };
+    private static Func<int, ushort> CapsOf(int colors) => i => (ushort)(colors | (i & 3) << 14 | ((i & 4) == 0 ? Tops.Cap : Tops.SideCap));
+
+    /// <summary>The game's tiles with each pattern that <see cref="Draw"/> wants the room drawn with.</summary>
+    internal static List<byte[]> Asks(RoomDefinition d, int room, byte[] data, bool tops)
     {
-        uint[] With(Func<int, ushort> pattern, int width = Tiles, int height = Tiles)
-        {
-            var changed = data;
-            if (pattern != null)
-            {
-                changed = (byte[])data.Clone();
-                for (int i = 0; i < Pattern; i++)
-                    BitConverter.GetBytes(pattern(i)).CopyTo(changed, PatternAt(room) + i * 2);
-            }
-            Game.Data.Assets.Replace(TileData, changed);
-            return Game.Graphics.RoomPicture((RoomId)room, 0, 0, width, height).GetPixels();
-        }
-        ushort At(int drawing, int i) => BitConverter.ToUInt16(data, (drawing >> 1) * 2 + i * 2);
+        var asks = new List<Func<int, ushort>>();
+        bool alone = HasNoPattern(room, d);
+        if (alone)
+            asks.Add(_ => Painter.Nothing);
+        if (!alone || d.Background == RoomBackground.Normal || IsUpperOver(d))
+            asks.Add(null);
+        if (d.Blocks.Count + d.Torches.Count > 0)
+            asks.Add(PairOf(data, Block, Torch));
+        if (d.Torches.Any(t => t.IsLit))
+            asks.Add(PairOf(data, LitTorch, LitTorch));
+        if (tops)
+            asks.AddRange(CapColors.Select(CapsOf));
+        return asks.ConvertAll(a => Patterned(data, d, a));
+    }
+
+    // The game's own picture has its lower level over the upper one: it is put under it here, and a pattern that is a pit is left out.
+    // (Nothing in here is to ask the game for anything but through <paramref name="draw"/> and <paramref name="levels"/>: see Sketch: it has it
+    // done beside the game.)
+    internal static uint[] Draw(int room, RoomDefinition d, byte[] data, bool[] floor, bool tops, float darkness, Dictionary<int, uint> other,
+        Func<Func<int, ushort>, int, int, uint[]> draw, Func<RoomWords> levels)
+    {
+        uint[] With(Func<int, ushort> pattern, int width = Tiles, int height = Tiles) => draw(pattern, width, height);
 
         uint[] picture;
         // (Ganon's tower's highest room has nothing but black on its lower level.)
-        if (d.Background is RoomBackground.Normal or RoomBackground.Parallax or RoomBackground.Off || Tops.IsTowerRoom(room))
+        if (HasNoPattern(room, d))
         {
             picture = With(_ => Painter.Nothing);
             if (d.Background == RoomBackground.Normal)
@@ -132,10 +176,7 @@ public sealed class Sight
             picture = With(null);
 
         if (IsUpperOver(d))
-        {
-            Game.Data.Assets.Replace(TileData, data);
-            MapArt.PutUpperOver(picture, d, PatternOf(room));
-        }
+            RoomTiles.PutUpperOver(picture, d, levels, PatternOf(d, data));
 
         if (other != null)
             foreach (var (i, color) in other)
@@ -153,8 +194,7 @@ public sealed class Sight
                             if ((x * Tile + i) < Side && y % Tiles * Tile + j < Side)
                                 picture[(y % Tiles * Tile + j) * Side + x * Tile + i] = from[j * Wide + left + i];
             }
-            // (A drawing goes down, then right; a pattern right, then down.)
-            uint[] Pair(int a, int b) => With(i => At(i % 4 < 2 ? a : b, i % 2 * 2 + i / 4), 4, 2);
+            uint[] Pair(int a, int b) => With(PairOf(data, a, b), 4, 2);
             var some = Pair(Block, Torch);
             Put(d.Blocks.Select(b => (b.X, b.Y)), some, 0);
             Put(d.Torches.Where(t => !t.IsLit).Select(t => (t.X, t.Y)), some, Tile * 2);
@@ -162,7 +202,7 @@ public sealed class Sight
                 Put(d.Torches.Where(t => t.IsLit).Select(t => (t.X, t.Y)), Pair(LitTorch, LitTorch), 0);
         }
         if (tops)
-            Darken(picture, floor, Caps, Tops.HasLine(room));
+            Darken(picture, floor, Caps, Tops.HasLine(d), darkness);
         if (tops && Tops.IsTowerRoom(room))
         {
             for (int y = Side / 2; y < Side; y++)
@@ -170,7 +210,7 @@ public sealed class Sight
                     if (Tops.OnTower(x, y) is > 0 and var dark)
                     {
                         ref uint c = ref picture[y * Side + x];
-                        float left = 1 - dark * _options.Darkness / 100f;
+                        float left = 1 - dark * darkness;
                         c = 0xff000000 | (uint)((c & 0xff) * left) | (uint)((c >> 8 & 0xff) * left) << 8 | (uint)((c >> 16 & 0xff) * left) << 16;
                     }
             foreach (var (p, light) in Tops.Round(0))
@@ -183,12 +223,12 @@ public sealed class Sight
         // A pillar's top as this room has it, in every way round. (In one of two sets of colors.)
         IEnumerable<(uint[] Tiles, int First, int Dx, int Dy)> Caps()
         {
-            foreach (int colors in new[] { 0x0800, 0x2800 })
+            foreach (int colors in CapColors)
             {
-                ushort Word(int i) => (ushort)(colors | (i & 3) << 14 | ((i & 4) == 0 ? Tops.Cap : Tops.SideCap));
-                var tiles = With(i => Word(i), 4, 2);
+                var word = CapsOf(colors);
+                var tiles = With(word, 4, 2);
                 for (int i = 0; i < Pattern; i++)
-                    if (Tops.IsCap(Word(i), out int dx, out int dy))
+                    if (Tops.IsCap(word(i), out int dx, out int dy))
                         yield return (tiles, i / 4 * Tile * Tile * 4 + i % 4 * Tile, dx, dy);
             }
         }
@@ -208,7 +248,7 @@ public sealed class Sight
     }
 
     // The tops of its walls: the tile its corners have, unless it is a floor's.
-    private void Darken(uint[] picture, bool[] floor, Func<IEnumerable<(uint[] Tiles, int First, int Dx, int Dy)>> pillars, bool line)
+    private static void Darken(uint[] picture, bool[] floor, Func<IEnumerable<(uint[] Tiles, int First, int Dx, int Dy)>> pillars, bool line, float darkness)
     {
         const int Last = Tiles * Tiles - 1;
         var corners = new[] { 0, Tiles - 1, Last - Tiles + 1, Last };
@@ -237,7 +277,7 @@ public sealed class Sight
             for (int i = 0; i < Tile * Tile; i++)
             {
                 int x = tx * Tile + i % Tile, y = ty * Tile + i / Tile;
-                float light = 1 - Tops.Shade(Tops.Alpha(all, caps, x, y), line ? Tops.Even(all, caps, x, y) : 1, _options.Darkness / 100f);
+                float light = 1 - Tops.Shade(Tops.Alpha(all, caps, x, y), line ? Tops.Even(all, caps, x, y) : 1, darkness);
                 ref uint c = ref picture[y * Side + x];
                 c = 0xff000000 | (uint)((c & 0xff) * light) | (uint)((c >> 8 & 0xff) * light) << 8 | (uint)((c >> 16 & 0xff) * light) << 16;
             }

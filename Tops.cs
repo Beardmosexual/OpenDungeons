@@ -333,7 +333,8 @@ public sealed class Tops
     }
 
     /// <summary>The rooms where the walls' tops have such an edge on pillars, by the set of tiles they are built of.</summary>
-    public static bool HasLine(int room) => Game.World.Rooms[(RoomId)room].Original.TileSet is 0 or 2 or 8 or 10;
+    public static bool HasLine(int room) => HasLine(Game.World.Rooms[(RoomId)room].Original);
+    internal static bool HasLine(RoomDefinition d) => d.TileSet is 0 or 2 or 8 or 10;
 
     /// <summary>What a shade is, made as strong as <paramref name="much"/>, with its <see cref="Even"/>.</summary>
     public static float Shade(float alpha, float even, float much) => Math.Clamp(1 - (1 - alpha * much) * (1 + (even - 1) * much), 0, 1);

@@ -24,11 +24,15 @@ public sealed class MapPictures
 
     public readonly ModImage Chest, BigChest, Lock, Skull, Link, Key, Rupee, Door, Rooms;
 
-    public MapPictures(Sight sight)
+    /// <summary>The rooms of the game with a chest, a large one and a lock to take.</summary>
+    internal static readonly int[] From = { 0x77, 0x27, 0x31 };
+
+    /// <param name="rooms">The pictures of <see cref="From"/>.</param>
+    public MapPictures(uint[][] rooms)
     {
         ModImage Part(int room, int x, int y, int w, int h, bool alone)
         {
-            var from = sight.Of(room, 0, false, null, false);
+            var from = rooms[room];
             var to = new uint[w * h];
             for (int i = 0; i < to.Length; i++)
                 to[i] = from[(y + i / w) * Sight.Side + x + i % w] | 0xff000000;
@@ -36,9 +40,9 @@ public sealed class MapPictures
                 Clear(to, w, h);
             return new ModImage(w, h, to);
         }
-        Chest = Part(0x77, 248, 120, 16, 16, false);
-        BigChest = Part(0x27, 240, 72, 32, 24, true);
-        Lock = Part(0x31, 112, 290, 32, 24, false);
+        Chest = Part(0, 248, 120, 16, 16, false);
+        BigChest = Part(1, 240, 72, 32, 24, true);
+        Lock = Part(2, 112, 290, 32, 24, false);
         Skull = new ModImage(Bones[0].Length, Bones.Length, Bones.SelectMany(l => l).Select(c => c switch
         {
             '#' => 0xff181018u, 'W' => 0xfff0f8f8u, 'o' => 0xffa8b0c0u, _ => 0u,

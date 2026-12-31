@@ -11,7 +11,7 @@ public sealed class OpenInteriorsMod : Mod
 
     public override string Id => "OpenDungeons";
     public override string Name => Options.Title;
-    public override Version Version => new(2, 0, 60);
+    public override Version Version => new(2, 0, 61);
     public override string Author => "Beardmo";
     public override string Description =>
         "Walk through dungeons, caves and houses with no screen transitions. Boss rooms, stairs and ways outdoors still change screens.\n" +
@@ -61,10 +61,11 @@ public sealed class OpenInteriorsMod : Mod
         FarShots.Install();
         Beardmo.EasterEggs.DeathPose.Add();
         context.AddMenu("Settings", options.Menu);
-        Game.Events.Game.FileStarted.Subscribe(_ => { Floors.MakeSets(); director.Leave(); _progress.Load(); steps.Load(context.FileData); });
+        var leaving = new Leaving();
+        Game.Events.Game.FileStarted.Subscribe(_ => { leaving.Clear(); Floors.MakeSets(); director.Leave(); _progress.Load(); steps.Load(context.FileData); });
         var blocks = new PushBlocks(context.Log);
-        Game.Events.Game.StateLoaded.Subscribe(_ => { director.Loaded(context.FileData); blocks.Loaded(); steps.Load(context.FileData); });
-        Game.Events.Game.Reset.Subscribe(_ => director.Leave());
+        Game.Events.Game.StateLoaded.Subscribe(_ => { leaving.Clear(); director.Loaded(context.FileData); blocks.Loaded(); steps.Load(context.FileData); });
+        Game.Events.Game.Reset.Subscribe(_ => { leaving.Clear(); director.Leave(); });
         Game.Events.World.RoomEntered.Subscribe(_ => _progress.Push());
         // (Off again only if it was this mod that put it on: another may want it too.)
         bool calm = false;
@@ -83,6 +84,7 @@ public sealed class OpenInteriorsMod : Mod
         });
         Game.Events.Frame.Ended.Subscribe(_ =>
         {
+            leaving.After();
             director.Back();
             hand.Step(Game.World.IsPlaying || Game.Memory.main_module_index == 0x0e);
             sparks.Step(Game.World.IsPlaying || Game.Memory.main_module_index == 0x0e);

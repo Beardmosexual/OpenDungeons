@@ -6,7 +6,8 @@ namespace Beardmo.EasterEggs;
 /// <summary>
 /// An easter egg: one death in five, Link lands in a pose from a well-known cartoon instead of the game's own.
 /// Every mod of ours may hold this file. Whichever copy hears of a death first decides for all of them, so the chance
-/// stays one in five however many of the mods are on. One in fifty of those deaths brings <see cref="DeathMob"/> along.
+/// stays one in five however many of the mods are on. One in four of those, one death in twenty,
+/// brings <see cref="DeathMob"/> along.
 /// Only pictures and sounds change, nothing in how the game goes on.
 /// </summary>
 internal sealed class DeathPose
@@ -26,7 +27,7 @@ internal sealed class DeathPose
     private DeathPose(int oneIn, int mobOneIn) => (_oneIn, _mobOneIn) = (oneIn, mobOneIn);
 
     /// <summary>Call once, from the mod's Load.</summary>
-    public static void Add(int oneIn = 5, int mobOneIn = 50)
+    public static void Add(int oneIn = 5, int mobOneIn = 4)
     {
         var pose = new DeathPose(oneIn, mobOneIn);
         Game.Events.Player.Died.Subscribe(e => pose.Died(e.Frame));

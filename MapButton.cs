@@ -13,20 +13,49 @@ public sealed class MapButton
     private readonly Func<int, int> _copy;
     private readonly Func<bool> _keysMoved;
     private readonly Action<string> _log;
-    private readonly Sight _sight;
     private MapArt _art;
     private MapPictures _pictures;
+    private int _next, _changed, _away;
+    private MapKey _last;
     private Buttons _taken;
 
     public MapButton(Options options, Director director, Footsteps steps, Func<int, int> copy, Func<bool> keysMoved, Action<string> log) =>
-        (_options, _director, _steps, _copy, _keysMoved, _log, _sight) = (options, director, steps, copy, keysMoved, log, new Sight(options));
+        (_options, _director, _steps, _copy, _keysMoved, _log) = (options, director, steps, copy, keysMoved, log);
 
     public void Listen()
     {
         Game.Events.Input.Read.Subscribe(Read);
-        Game.Events.Game.FileStarted.Subscribe(_ => _art = null);
+        Game.Events.Game.FileStarted.Subscribe(_ => Forget());
         Game.Events.Frame.Ended.Subscribe(_ => Step());
         Trial.Listen(WholeMap, _log);
+        Task.Run(MakeReady);
+    }
+
+    // The runtime puts a method together when it is first called, which would make the first steps in a dungeon and the first opening
+    // slow ones: it is done beside the game while that starts.
+    private static void MakeReady()
+    {
+        const System.Reflection.BindingFlags All = System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
+            | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var types = new Queue<Type>(new[] { typeof(MapArt), typeof(Sketch), typeof(RoomWords), typeof(RoomTiles), typeof(Sight), typeof(MapTile), typeof(MapShape), typeof(MapFacts),
+            typeof(MapPictures), typeof(DungeonMap), typeof(MapScene), typeof(MapScreen), typeof(Boards), typeof(MapButton) });
+        while (types.TryDequeue(out var type))
+        {
+            foreach (var nested in type.GetNestedTypes(All))
+                types.Enqueue(nested);
+            if (type.ContainsGenericParameters)
+                continue;
+            foreach (var method in type.GetMethods(All).Concat<System.Reflection.MethodBase>(type.GetConstructors(All)))
+                if (!method.IsAbstract && !method.ContainsGenericParameters)
+                    try
+                    {
+                        System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                    }
+                    catch (Exception)
+                    {
+                        // (Then it is done when it is called.)
+                    }
+        }
     }
 
     private void Read(InputArgs input)
@@ -71,10 +100,95 @@ public sealed class MapButton
     /// <summary>After a frame: remembers where he is.</summary>
     private void Step()
     {
+        const int Playing = 6, Outside = 9, Long = 1800;
+        if (Game.Memory.main_module_index < Playing)
+            MakeReadyMore();
+        // (Outdoors the rooms are kept for a while: he may have gone out by a wrong door.)
+        if (Game.Memory.main_module_index == Outside && ++_away == Long)
+            _art?.Keep(null);
         if (Game.Memory.main_module_index != 7 || Game.Memory.submodule_index != 0)
             return;
+        _away = 0;
         var (room, x, y, part) = Link();
         _steps.Step(room, x, y, part);
+        Prepare(room);
+    }
+
+    /// <summary>Gets the map ready while he plays, a small step a frame and the rest beside the game: from his floor on, and again what
+    /// changes. (The room he is in only once it stays as it is: its doors go up and down.)</summary>
+    private void Prepare(int here)
+    {
+        const int Still = 3;
+        if (!_options.HdMap || (byte)Game.Memory.cur_palace_index_x2 == NoDungeon || Game.Memory.cur_palace_index_x2 >= GameDungeons
+            || MapPlan.Of(Game.Memory.cur_palace_index_x2 >> 1, _log) is not { } plan)
+            return;
+        var art = Art(plan);
+        if (art.GoParts())
+            return;
+        int own = Math.Max(0, plan.FloorOf(plan.Shown(here))), at = _next;
+        for (int i = 0; i < plan.Floors.Count; i++)
+        {
+            int floor = (own + i) % plan.Floors.Count;
+            var rooms = plan.Floors[floor].Rooms;
+            if (at >= rooms.Count)
+            {
+                at -= rooms.Count;
+                continue;
+            }
+            var room = rooms[at];
+            var key = DungeonMap.KeyOf(plan, art, floor, room, Kept(room.Room, _director.Original(Game.Memory.dungeon_room_index)), _steps.In(room.Room));
+            if (room.Room == here)
+            {
+                _changed = key == _last ? _changed + 1 : 0;
+                _last = key;
+                if (_changed < Still)
+                {
+                    // (Looked at again and again, but not in the way of the others.)
+                    _next++;
+                    return;
+                }
+            }
+            if (!art.Go(room, key, 1))
+                _next++;
+            return;
+        }
+        _next = 0;
+    }
+
+    private void Forget()
+    {
+        _art?.Keep(null);
+        _plan = null;
+    }
+
+    // What the first map takes from the game, once: while the title and the files are shown a frame that comes late is not seen.
+    private int _ready;
+    private void MakeReadyMore()
+    {
+        const int Dungeons = GameDungeons / 2;
+        if (!_options.HdMap || _ready > Dungeons + 1)
+            return;
+        if (_ready < Dungeons)
+            MapPlan.Of(_ready++, _log);
+        else if (_ready == Dungeons)
+        {
+            Dwellers.Blue();
+            _ready++;
+        }
+        else if (!(_art ??= new MapArt(_options, _log)).GoParts() && _art.HasParts)
+        {
+            _ = new MapPictures(_art.Parts());
+            _ready++;
+        }
+    }
+
+    private MapPlan _plan;
+    private MapArt Art(MapPlan plan)
+    {
+        _art ??= new MapArt(_options, _log);
+        if (_plan != plan)
+            _art.Keep(_plan = plan);
+        return _art;
     }
 
     /// <summary>What is kept of a room, with what has changed since Link came in.</summary>
@@ -86,27 +200,26 @@ public sealed class MapButton
     }
 
     /// <summary>The map of the dungeon he is in, null when there is none.</summary>
-    public DungeonMap Now() => Now(_steps.In);
+    public DungeonMap Now() => Now(_steps.In, null);
 
     /// <summary>For the benchmark: with every room seen and nothing drawn yet, so it has as much to do on every run.</summary>
     private MapScreen WholeMap()
     {
-        _art = null;
-        return _options.HdMap && CanOpen() && Now(_ => 0xf) is { } map ? new MapScreen(map, _pictures, _options.SwapMap) : null;
+        return _options.HdMap && CanOpen() && Now(_ => 0xf, new MapArt(_options, _log)) is { } map ? new MapScreen(map, _pictures, _options.SwapMap) : null;
     }
 
-    private DungeonMap Now(Func<int, int> been)
+    private DungeonMap Now(Func<int, int> been, MapArt art)
     {
         int dungeon = Game.Memory.cur_palace_index_x2 >> 1;
         if (MapPlan.Of(dungeon, _log) is not { } plan)
             return null;
-        _art ??= new MapArt(_options);
-        _pictures = new MapPictures(_sight);
+        art ??= Art(plan);
+        _pictures = new MapPictures(art.Parts());
         int here = _director.Original(Game.Memory.dungeon_room_index);
         var (room, x, y, _) = Link();
         var keys = !_keysMoved() ? DungeonMap.KeyCount.Places
             : _options.MovedKeys && !Game.World.Dungeons.UseUniversalKeys ? DungeonMap.KeyCount.Held : DungeonMap.KeyCount.Hidden;
         var keysOf = dungeon is Sewers or Castle ? new[] { Sewers, Castle }.Select(d => MapPlan.Of(d, _log)).Where(p => p != null).ToArray() : new[] { plan };
-        return new DungeonMap(plan, _art, _pictures, r => Kept(r, here), been, (room, x, y), keys, keysOf);
+        return new DungeonMap(plan, art, _pictures, r => Kept(r, here), been, (room, x, y), keys, keysOf);
     }
 }
