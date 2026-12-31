@@ -22,7 +22,7 @@ public sealed class MapPictures
         "...#######...",
     };
 
-    public readonly ModImage Chest, BigChest, Lock, Skull, Link, Key;
+    public readonly ModImage Chest, BigChest, Lock, Skull, Link, Key, Rupee, Door, Rooms;
 
     public MapPictures(Sight sight)
     {
@@ -46,6 +46,21 @@ public sealed class MapPictures
         var link = Game.Graphics.Link.Standing();
         Link = new ModImage(16, 16, link.GetPixels()[..(16 * 16)]);
         Key = Game.Items.ReceiptIcon((ReceiptId)0x24);
+        Door = Half(Lock);
+        Rooms = new ModImage(17, 15, Enumerable.Range(0, 17 * 15).Select(i => (i % 17, i / 17)).Select(c => Box(c, 0, 0, 10, 7) || Box(c, 0, 9, 7, 6) || Box(c, 9, 9, 8, 6) ? 0xfff0f8f8u : 0).ToArray());
+        Rupee = Game.Items.ReceiptIcon((ReceiptId)0x34);
+    }
+
+    private static bool Box((int X, int Y) at, int x, int y, int w, int h) =>
+        at.X >= x && at.Y >= y && at.X < x + w && at.Y < y + h && (at.X == x || at.Y == y || at.X == x + w - 1 || at.Y == y + h - 1);
+
+    // Half as large: of every four pixels the most colorful one.
+    private static ModImage Half(ModImage image)
+    {
+        int w = image.Width / 2, h = image.Height / 2;
+        var from = image.GetPixels();
+        return new ModImage(w, h, Enumerable.Range(0, w * h).Select(i => new[] { 0, 1, image.Width, image.Width + 1 }.Select(d => from[i / w * 2 * image.Width + i % w * 2 + d])
+            .OrderByDescending(c => c >> 24 < 128 ? -1 : Math.Max(c & 255, Math.Max(c >> 8 & 255, c >> 16 & 255)) - (long)Math.Min(c & 255, Math.Min(c >> 8 & 255, c >> 16 & 255))).First()).ToArray());
     }
 
     // Takes the floor away around it: what is bluish, from the picture's edge on.

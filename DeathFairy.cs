@@ -16,7 +16,12 @@ internal sealed class DeathFairy
     // When what happens, in frames.
     private const int Risen = 34, Angry = 66, FirstBonk = 82, SecondBonk = 108, Flees = 112, Follows = 124;
     private const int Gap = 22, LooksBack = 34, Strike = 14, Calms = 34, Returns = 34;
-    private const double Run = 4.5, Out = -20;
+    // How fast they run in the console's own picture, and how much picture more makes it once more as fast.
+    private const double Pace = 4.5, Twice = 300;
+
+    // Where the picture ends on the left, and with it how far everybody has to go.
+    private readonly double _out = -20 - DeathMob.Side, _wide = 1 + DeathMob.Side / Twice;
+    private double Run => Pace * _wide;
 
     private readonly int _bottle;
     private int _time = -1, _leaves, _back, _stops, _hit, _end;
@@ -66,9 +71,9 @@ internal sealed class DeathFairy
     private void Plan()
     {
         _stopX = _x > 180 ? _x - 50 : 212;
-        _leaves = Flees + (int)Math.Ceiling((ManX - Out) / Run);
+        _leaves = Flees + (int)Math.Ceiling((ManX - _out) / Run);
         _back = _leaves + Gap;
-        _stops = _back + (int)Math.Ceiling((_stopX - Out) / Run);
+        _stops = _back + (int)Math.Ceiling((_stopX - _out) / Run);
         _hit = _stops + LooksBack;
         _end = _hit + Calms + Returns;
     }
@@ -93,7 +98,7 @@ internal sealed class DeathFairy
             (_fairyX, _fairyY) = (_x + 25 - 6 * Ease(t, SecondBonk, Follows), _y - 22 - 14 * Ease(t, SecondBonk, Follows));
         else if (t <= _hit - Strike)   // (behind him to the left, and unseen until he looks back)
         {
-            (_fairyX, _fairyY) = (Math.Max(Out - 10, _x + 19 - (t - Follows) * (Run + 1)), _y - 24 + bob);
+            (_fairyX, _fairyY) = (Math.Max(_out - 10, _x + 19 - (t - Follows) * (Run + 1)), _y - 24 + bob);
             _tilt = -20;
             (_fromX, _fromY) = (_fairyX, _fairyY);
         }
@@ -154,7 +159,7 @@ internal sealed class DeathFairy
         else if (t < _leaves)
             DeathMob.Runs(who, x - (t - Flees) * Run, y, false, t);
         else if (t >= _back && t < _stops)
-            DeathMob.Runs(who, Out + (t - _back) * Run, y + 7, true, t);
+            DeathMob.Runs(who, _out + (t - _back) * Run, y + 7, true, t);
         else if (t >= _stops && t < _hit)
             Stands(who, t < _stops + 6 ? Facing.Right : Facing.Left, _stopX, y + 7, t > _hit - Strike);
         else if (t >= _hit)
@@ -167,7 +172,7 @@ internal sealed class DeathFairy
     private void Flung(PersonId who, double x, double y, int time, int way, double speed)
     {
         double height = 3.6 * time - 0.05 * time * time;
-        DeathMob.Turned(Game.Graphics.PersonPicture(who, Facing.Down, 1).Image, x - 8 + way * speed * time, y - 24 - height, way * 24 * time, 8, 12);
+        DeathMob.Turned(Game.Graphics.PersonPicture(who, Facing.Down, 1).Image, x - 8 + way * speed * _wide * time, y - 24 - height, way * 24 * time, 8, 12);
         if (time < 7)
             DeathMob.Turned(DeathMob.Star, x - 4, y - 28, 20 * time, 4.5, 4.5);
     }

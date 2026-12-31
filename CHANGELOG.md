@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.60
+
+The dungeon map has a new look: slate boards in metal frames, with the game's own letters and the rupees counted too.
+
 ## 2.0.59
 
 Turtle Rock's pipes work every time, from both ends. Once ridden, a pipe let Link in at its first end only after he had left the floor and come back.

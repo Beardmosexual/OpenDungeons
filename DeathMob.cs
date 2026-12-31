@@ -13,7 +13,8 @@ internal sealed class DeathMob
 {
     private const int Menu = 9, MenuTime = 185;
     private const int RunSpeed = 5, Cycle = 30, Strikes = 10, Hits = 13, Recovers = 21, EveryBigKick = 7, Outside = 18, OutOfReach = 9;
-    private const double Gravity = 0.24;
+    // In a wide picture they come from farther away: a little later, and a little faster.
+    private const double Gravity = 0.24, Hurry = 7.5;
     // Where he ends up, on the screen: in the middle, under the menu's last line.
     private const int RestX = 128, RestY = 211;
 
@@ -32,9 +33,16 @@ internal sealed class DeathMob
     private readonly bool _staysPut;
     private readonly int[] _struck = new int[Mob.Length];
     private readonly double[] _speed = new double[Mob.Length];
+    private readonly int[] _arrives = new int[Mob.Length];
     private int _time, _hits;
     private DeathFairy _fairy;
     private double _x, _y, _height, _rise, _aside, _drift, _angle, _turn, _spin;
+
+    /// <summary>How much of the picture there is on either side of the console's 256 pixels (none in a Triforge that does not say).</summary>
+    internal static int Side => Game.World.GetType().GetProperty("View")?.GetValue(Game.World) is ValueTuple<int, int, int, int> view ? Math.Max(0, (view.Item3 - 256) / 2) : 0;
+
+    /// <summary>How many frames later they arrive in this picture.</summary>
+    internal static int Later => (int)Math.Ceiling(Side / Hurry);
 
     /// <summary>Whether this Triforge can turn pictures.</summary>
     public static bool IsPossible => DrawStyled != null;
@@ -47,11 +55,13 @@ internal sealed class DeathMob
         _staysPut = DeathFairy.Bottle() >= 0;
         if (_staysPut)
             _fairy = new DeathFairy(DeathFairy.Bottle());
-        // They start outside the picture, which is 256 wide here in any window: with a long way to go, they run faster.
+        // They start outside the picture, however wide: with a long way to go, they run faster.
+        int more = Side, later = Later;
         for (int i = 0; i < Mob.Length; i++)
         {
-            int place = x + Mob[i].X, way = Mob[i].Side > 0 ? place + Outside : 256 + Outside - place;
-            _speed[i] = Math.Max(RunSpeed, (double)way / Mob[i].Arrives);
+            int place = x + Mob[i].X, way = more + Outside + (Mob[i].Side > 0 ? place : 256 - place);
+            _arrives[i] = Mob[i].Arrives + later;
+            _speed[i] = Math.Max(RunSpeed, (double)way / _arrives[i]);
         }
     }
 
@@ -85,7 +95,7 @@ internal sealed class DeathMob
     }
 
     // Where a villager is in the kick, or -1 while running.
-    private int Phase(int i) => _fairy is { IsNoticed: true } || _time < Mob[i].Arrives ? -1 : (_time - Mob[i].Arrives) % Cycle;
+    private int Phase(int i) => _fairy is { IsNoticed: true } || _time < _arrives[i] ? -1 : (_time - _arrives[i]) % Cycle;
 
     private void Hit(int side)
     {
@@ -117,7 +127,7 @@ internal sealed class DeathMob
 
     private void Villager(int i)
     {
-        var (who, side, atX, atY, arrives) = Mob[i];
+        var (who, side, atX, atY, _) = Mob[i];
         double x = _x + atX, y = _y + atY;
         if (_fairy is { IsNoticed: true })
         {
@@ -127,7 +137,7 @@ internal sealed class DeathMob
         int phase = Phase(i), from = side != 0 ? -side : 1;
         if (phase < 0)
         {
-            Runs(who, x + from * (arrives - _time) * _speed[i], y, from < 0, _time);
+            Runs(who, x + from * (_arrives[i] - _time) * _speed[i], y, from < 0, _time);
             return;
         }
 

@@ -79,7 +79,7 @@ internal sealed class DeathPose
             return;
         if (Game.Memory.main_module_index != GameOver)
             Stop();
-        else if (_hides && IsLying && (_mobComes || Game.Memory.submodule_index != Menu))   // (the game shows no Link beside its menu)
+        else if (_hides && (_mobComes || Game.Memory.submodule_index != Menu))   // (the game shows no Link beside its menu)
             Draw();
     }
 

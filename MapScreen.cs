@@ -8,8 +8,9 @@ namespace OpenInteriors;
 /// <summary>The dungeon map's screen: the chosen floor in the middle, all floors on one side (left, or right if the player swaps them), what is found on the other.</summary>
 public sealed class MapScreen : ModHdScreen
 {
-    // In the design's pixels: 1080 high.
-    private const float SideWidth = 448, Margin = 40, ListTop = 126, ListHeight = 930, RowGap = 6, PanStep = 90;
+    // In the boards' large pixels, of which at least 640 x 360 fit the window.
+    private const int LeastHigh = 360, SideCells = 150;
+    private const float PanStep = 90, BeatsPerSecond = 15;
     private const double Budget = 12, SlowDraw = .012;
 
     private readonly DungeonMap _map;
@@ -27,7 +28,7 @@ public sealed class MapScreen : ModHdScreen
     private int _wide, _high;
     private float _unit = 1;
     private double _took;
-    private uint[][] _small;
+    private ModImage[] _small;
     private int _smallSide, _smallVersion = -1;
 
     // The dungeon is shown as in a mirror: its map too.
@@ -37,7 +38,7 @@ public sealed class MapScreen : ModHdScreen
     {
         (_map, _pictures, _swapped) = (map, pictures, swapped);
         _floor = _chosen = Math.Max(0, map.Here);
-        _small = new uint[map.Plan.Floors.Count][];
+        _small = new ModImage[map.Plan.Floors.Count];
     }
 
     public override bool KeepsSound => true;
@@ -171,25 +172,140 @@ public sealed class MapScreen : ModHdScreen
     // The window's pixels for one of the design's.
     private float _pixel = 1;
 
+    private uint[] _cells = Array.Empty<uint>();
+    private Boards _boards;
+    private (int, int, int, int) _boardsOf;
+    private int _beat = -1;
+    private int _cell;
+
     public override void Draw(UiPainter p)
     {
+        // (S is 2 where 1440 pixels are high.)
+        int k = _cell = Math.Max(1, (int)(p.S * 2 + .01f)), wide = (p.Width + k - 1) / k, high = (p.Height + k - 1) / k;
+        var now = (wide, high, _chosen, _map.Version);
+        int beat = (int)(Age * BeatsPerSecond);
+        if (_boardsOf != now)
+        {
+            if (_cells.Length != wide * high)
+                _cells = new uint[wide * high];
+            (_boardsOf, _boards, _beat) = (now, new Boards(wide, high, _cells), -1);
+            DrawBoards(_boards);
+            _boards.Finish();
+        }
+        // The light on the metal runs on; nothing else moves there.
+        if (_beat != beat)
+        {
+            _beat = beat;
+            _boards.Shine(beat / BeatsPerSecond);
+        }
+        p.Pixels(wide, high, _cells, new Rectangle(0, 0, wide * k, high * k));
+        int side = SideCells * k;
         float u = _pixel = p.S / 1.5f;
-        int side = (int)(SideWidth * u);
-        p.Fill(new Rectangle(0, 0, p.Width, p.Height), new Color(11, 11, 16));
-        DrawScene(p, new Rectangle(side, 0, p.Width - side * 2, p.Height), u);
-        Rectangle left = new(0, 0, side, p.Height), right = new(p.Width - side, 0, side, p.Height);
-        DrawPanel(p, left, true, u);
-        DrawPanel(p, right, false, u);
-        DrawFloors(p, _swapped ? right : left, u);
-        DrawFound(p, _swapped ? left : right, u);
+        DrawScene(p, new Rectangle(side, 6 * k, p.Width - side * 2, p.Height - 12 * k), u);
+        DrawHelp(p, (_swapped ? 0 : p.Width - side) + 20 * k, p.Height - 18 * k - 46 * u, u);
     }
 
-    // A side's ground, with a line toward the scene.
-    private static void DrawPanel(UiPainter p, Rectangle area, bool isLeft, float u)
+    private void DrawBoards(Boards b)
     {
-        int line = (int)Math.Max(1, 3 * u);
-        p.Fill(area, UiTheme.Bottom);
-        p.Fill(new Rectangle(isLeft ? area.Right - line : area.X, 0, line, area.Height), UiTheme.PanelLine);
+        b.Ground(new Rectangle(0, 0, b.Wide, b.High), .55f);
+        Rectangle left = new(5, 8, SideCells - 8, b.High - 14), right = left with { X = b.Wide - SideCells + 3 };
+        BoardOfFloors(b, _swapped ? right : left);
+        BoardOfFound(b, _swapped ? left : right);
+    }
+
+    private void BoardOfFloors(Boards b, Rectangle r)
+    {
+        b.Board(r, Boards.Green);
+        var words = _map.Plan.Name.Split(' ');
+        var lines = new List<string>();
+        foreach (string word in words)
+            if (lines.Count > 0 && Boards.WideOf(lines[^1] + " " + word) <= r.Width - 18)
+                lines[^1] += " " + word;
+            else
+                lines.Add(word);
+        int top = r.Y + 12;
+        if (lines.Count == 1)
+            b.Name(lines[0], r.X + 9, r.Y, Boards.Title);
+        else
+            foreach (string line in lines)
+            {
+                b.Write(line, r.X + r.Width / 2, top, Boards.Yellow, .5f);
+                top += 11;
+            }
+        top += 4;
+        var floors = _map.Plan.Floors;
+        int high = Math.Min(46, (r.Bottom - 9 - top) / floors.Count - 3), inner = high - 6;
+        MakeSmall(Math.Max(8, inner));
+        _rows.Clear();
+        for (int f = 0; f < floors.Count; f++)
+        {
+            var row = new Rectangle(r.X + 9, top + f * (high + 3), r.Width - 18, high);
+            bool on = f == _chosen, known = _map.Found[f, (int)DungeonMap.Row.Rooms].Got > 0;
+            _rows.Add((new Rectangle(row.X * _cell, row.Y * _cell, row.Width * _cell, row.Height * _cell), f));
+            b.Hollow(row, on ? .34f : 0);
+            // (The chosen one stands out a little, toward the light.)
+            int lift = on ? 1 : 0;
+            if (_small[f] != null)
+                b.Thing(_small[f], row.X + 3 - lift, row.Y + 3 - lift, on ? 1 : .8f, 1 + lift);
+            int x = row.X + inner + 9 - lift, middle = row.Y + high / 2 - lift;
+            var rooms = _map.Found[f, (int)DungeonMap.Row.Rooms];
+            bool two = high >= 26;
+            b.Write(floors[f].Name, x, middle - (two ? 11 : 4), on ? Boards.White : known ? Boards.Pale : Boards.Faint);
+            if (two)
+                b.Write(_map.Counted[f] ? $"{rooms.Got}/{rooms.All}" : "...", x, middle + 3, on ? Boards.Yellow : Boards.Faint);
+            if (f == _map.Here)
+                b.Thing(_pictures.Link, row.Right - 20, middle - 8);
+            else if (f == _map.BossFloor && !_map.BossDone && _map.HasCompass)
+                b.Thing(_pictures.Skull, row.Right - 18, middle - 6, on ? 1 : .8f);
+        }
+    }
+
+    private void BoardOfFound(Boards b, Rectangle r)
+    {
+        b.Board(r, Boards.Gold);
+        var items = new[] { (MenuPicture.Map, _map.HasMap), (MenuPicture.Compass, _map.HasCompass), (MenuPicture.BigKey, _map.HasBigKey) };
+        int left = r.X + 10, right = r.Right - 11, y = r.Y + 14;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var box = new Rectangle(r.X + r.Width / 2 - 45 + i * 32, y, 26, 26);
+            b.Hollow(box);
+            var icon = Game.Items.MenuIcon(items[i].Item1);
+            b.Thing(icon, box.X + (26 - icon.Width) / 2, box.Y + (26 - icon.Height) / 2, items[i].Item2 ? 1 : .16f);
+        }
+        y += 36;
+        int here = right - 48;
+        b.Write(_map.Plan.Floors[_chosen].Name, here, y, Boards.Yellow, 1);
+        b.Write("ALL", right, y, 0xffd8c870, 1);
+        y += 12;
+        foreach (var row in Enum.GetValues<DungeonMap.Row>())
+        {
+            if (row == DungeonMap.Row.Keys && _map.KeysBy == DungeonMap.KeyCount.Hidden || row == DungeonMap.Row.Boss && _map.Plan.Boss < 0)
+                continue;
+            b.Cut(left, y, r.Width - 21);
+            var icon = row switch { DungeonMap.Row.Chests => _pictures.Chest, DungeonMap.Row.Keys => _pictures.Key, DungeonMap.Row.Doors => _pictures.Door, DungeonMap.Row.Boss => _pictures.Skull, _ => _pictures.Rooms };
+            b.Thing(icon, left + 10 - icon.Width / 2, y + 17 - icon.Height / 2);
+            b.Write(row.ToString(), left + 24, y + 6, Boards.Pale);
+            bool counted = row != DungeonMap.Row.Rooms;
+            void Count(Tally t, int x, bool known) => b.Write(!known ? "..." : t.All == 0 ? "-" : $"{t.Got}/{t.All}", x, y + 18, !known || t.All == 0 ? Boards.Faint : t.IsDone ? Boards.Done : Boards.White, 1);
+            if (row == DungeonMap.Row.Keys && _map.KeysBy == DungeonMap.KeyCount.Held)
+                b.Write("?", here, y + 18, Boards.Faint, 1);
+            else
+                Count(_map.Found[_chosen, (int)row], here, counted || _map.Counted[_chosen]);
+            Count(_map.Total(row), right, counted || _map.AllCounted);
+            y += 32;
+        }
+        b.Cut(left, y, r.Width - 21);
+        var purse = new Rectangle(r.X + r.Width / 2 - 34, y + 9, 68, 22);
+        b.Hollow(purse);
+        Purse(b, purse.X + 34, purse.Y + 11);
+    }
+
+    private void Purse(Boards b, int middle, int y)
+    {
+        string rupees = Game.Link.Rupees.ToString();
+        int wide = _pictures.Rupee.Width + 5 + Boards.WideOf(rupees), x = middle - wide / 2;
+        b.Thing(_pictures.Rupee, x, y - _pictures.Rupee.Height / 2);
+        b.Write(rupees, x + _pictures.Rupee.Width + 5, y - 4, Boards.White);
     }
 
     private void DrawScene(UiPainter p, Rectangle area, float u)
@@ -217,60 +333,6 @@ public sealed class MapScreen : ModHdScreen
         p.Pixels(w, h, _picture, new Rectangle(area.X, area.Y, w * coarse, h * coarse));
     }
 
-    // Text by its height in pixels, whatever the font's own.
-    private static float Zoomed(UiPainter p, UiTextSize font, float height) => height * 1.2f / p.LineHeight(font);
-    private static float Width(UiPainter p, string text, UiTextSize font, float height) => p.Measure(text, font).X * Zoomed(p, font, height);
-
-    private const UiTextSize Title = UiTextSize.Large, Plain = UiTextSize.Normal;
-
-    /// <param name="align">0: its left is at x, 1: its right, .5: its middle.</param>
-    private static void Write(UiPainter p, string text, float x, float middle, Color color, UiTextSize font, float height, float align = 0, float most = float.MaxValue)
-    {
-        float wide = Width(p, text, font, height);
-        if (wide > most)
-            (height, wide) = (height * most / wide, most);
-        p.Text(text, x - wide * align, middle - height * .6f, color, font, Zoomed(p, font, height));
-    }
-
-    private void DrawFloors(UiPainter p, Rectangle area, float u)
-    {
-        var floors = _map.Plan.Floors;
-        float left = area.X + Margin * u, wide = area.Width - Margin * 2 * u;
-        Write(p, _map.Plan.Name, left, 72 * u, UiTheme.Gold, Title, 46 * u, 0, wide);
-        float room = area.Height / u - ListTop - 24, high = Math.Min(136, (Math.Min(room, ListHeight) - RowGap * floors.Count) / floors.Count);
-        int inner = Math.Max(8, (int)((high - 14) * u));
-        MakeSmall(inner);
-        _rows.Clear();
-        for (int f = 0; f < floors.Count; f++)
-        {
-            var row = new Rectangle((int)left, (int)((ListTop + f * (high + RowGap)) * u), (int)wide, (int)(high * u));
-            bool on = f == _chosen, known = _map.Found[f, (int)DungeonMap.Row.Rooms].Got > 0;
-            _rows.Add((row, f));
-            p.Fill(row, on ? UiTheme.RowSel : new Color(42, 32, 21));
-            if (on)
-                p.Frame(row, UiTheme.RingColor, (int)Math.Max(1, 4 * u));
-            int edge = (row.Height - inner) / 2, at = row.X + (int)(16 * u);
-            p.Fill(new Rectangle(at, row.Y + edge, inner, inner), new Color(11, 11, 16));
-            if (_small[f] != null)
-                p.Pixels(inner, inner, _small[f], new Rectangle(at, row.Y + edge, inner, inner));
-            float x = at + inner + 20 * u, middle = row.Center.Y;
-            bool tall = high > 84;
-            var rooms = _map.Found[f, (int)DungeonMap.Row.Rooms];
-            string count = _map.Counted[f] ? $"{rooms.Got}/{rooms.All} rooms" : "...";
-            Write(p, floors[f].Name, x, middle - (tall ? 17 : 13) * u, known ? UiTheme.Text : UiTheme.Dim, Title, (tall ? 38 : 28) * u);
-            Write(p, count, x, middle + (tall ? 23 : 18) * u, UiTheme.Teal, Plain, 19 * u);
-            var mark = f == _map.Here ? _pictures.Link : f == _map.BossFloor && !_map.BossDone && _map.HasCompass ? _pictures.Skull : null;
-            if (mark != null)
-                Picture(p, mark, row.Right - 38 * u, middle, 40 * u);
-        }
-    }
-
-    private static void Picture(UiPainter p, ModImage image, float x, float y, float width)
-    {
-        float high = width * image.Height / image.Width;
-        p.Image(image, 0, new Rectangle((int)(x - width / 2), (int)(y - high / 2), (int)width, (int)high));
-    }
-
     // Each floor by itself, small.
     private void MakeSmall(int side)
     {
@@ -279,9 +341,12 @@ public sealed class MapScreen : ModHdScreen
         (_smallVersion, _smallSide) = (_map.Version, side);
         for (int f = 0; f < _small.Length; f++)
         {
-            _small[f] = _map.Scene.Levels[f].IsEmpty ? null : _map.Scene.Small(f, side);
-            if (_small[f] != null)
-                TurnAround(_small[f], side);
+            _small[f] = null;
+            if (_map.Scene.Levels[f].IsEmpty)
+                continue;
+            var picture = _map.Scene.Small(f, side);
+            TurnAround(picture, side);
+            _small[f] = new ModImage(side, side, picture);
         }
     }
 
@@ -290,68 +355,6 @@ public sealed class MapScreen : ModHdScreen
         if (_mirrored)
             for (int row = 0; row < picture.Length; row += width)
                 Array.Reverse(picture, row, width);
-    }
-
-    private void DrawFound(UiPainter p, Rectangle area, float u)
-    {
-        float left = area.X + Margin * u, wide = area.Width - Margin * 2 * u, tile = (wide - 32 * u) / 3, top = 50 * u;
-        var items = new[] { (MenuPicture.Map, "Map", _map.HasMap), (MenuPicture.Compass, "Compass", _map.HasCompass), (MenuPicture.BigKey, "Big key", _map.HasBigKey) };
-        for (int i = 0; i < items.Length; i++)
-        {
-            var (picture, name, has) = items[i];
-            var box = new Rectangle((int)(left + i * (tile + 16 * u)), (int)top, (int)tile, (int)(124 * u));
-            p.Fill(box, new Color(42, 32, 21));
-            float alpha = p.Alpha;
-            if (!has)
-                p.Alpha *= .25f;
-            Picture(p, Game.Items.MenuIcon(picture), box.Center.X, box.Y + 46 * u, 56 * u);
-            p.Alpha = alpha;
-            Write(p, name, box.Center.X, box.Y + 98 * u, has ? UiTheme.Text : UiTheme.Faint, Plain, 19 * u, .5f, tile - 8 * u);
-        }
-
-        float here = area.Right - (Margin + 118) * u, all = area.Right - Margin * u, y = 226 * u;
-        Write(p, _map.Plan.Floors[_chosen].Name, here, y, UiTheme.Gold, Title, 24 * u, 1);
-        Write(p, "Overall", all, y, UiTheme.Teal, Plain, 21 * u, 1);
-        y += 26 * u;
-        foreach (var row in Enum.GetValues<DungeonMap.Row>())
-        {
-            if (row == DungeonMap.Row.Keys && _map.KeysBy == DungeonMap.KeyCount.Hidden || row == DungeonMap.Row.Boss && _map.Plan.Boss < 0)
-                continue;
-            p.Fill(new Rectangle((int)left, (int)y, (int)wide, (int)Math.Max(1, 2 * u)), UiTheme.SectionLine);
-            float middle = y + 44 * u;
-            DrawIcon(p, row, left + 24 * u, middle, u);
-            Write(p, row.ToString(), left + 60 * u, middle, UiTheme.Text, Plain, 22 * u);
-            bool counted = row != DungeonMap.Row.Rooms;
-            if (row == DungeonMap.Row.Keys && _map.KeysBy == DungeonMap.KeyCount.Held)
-                Write(p, "?", here, middle, UiTheme.Faint, Title, 34 * u, 1);
-            else
-                Count(p, _map.Found[_chosen, (int)row], here, middle, u, counted || _map.Counted[_chosen]);
-            Count(p, _map.Total(row), all, middle, u, counted || _map.AllCounted);
-            y += 88 * u;
-        }
-
-        DrawHelp(p, left, area.Height - 60 * u, u);
-    }
-
-    private static void Count(UiPainter p, Tally tally, float right, float middle, float u, bool known)
-    {
-        string text = !known ? "..." : tally.All == 0 ? "-" : $"{tally.Got}/{tally.All}";
-        Write(p, text, right, middle, !known || tally.All == 0 ? UiTheme.Faint : tally.IsDone ? UiTheme.Ok : UiTheme.Text, Title, (tally.All < 10 ? 34 : 30) * u, 1, 104 * u);
-    }
-
-    private void DrawIcon(UiPainter p, DungeonMap.Row row, float x, float y, float u)
-    {
-        switch (row)
-        {
-            case DungeonMap.Row.Chests: Picture(p, _pictures.Chest, x, y, 44 * u); break;
-            case DungeonMap.Row.Keys: Picture(p, _pictures.Key, x, y, 24 * u); break;
-            case DungeonMap.Row.Doors: Picture(p, _pictures.Lock, x, y, 46 * u); break;
-            case DungeonMap.Row.Boss: Picture(p, _pictures.Skull, x, y, 42 * u); break;
-            default:
-                foreach (var (left, top, w, h) in new[] { (-20, -18, 24, 18), (-20, 6, 16, 14), (4, 6, 16, 14) })
-                    p.Frame(new Rectangle((int)(x + left * u), (int)(y + top * u), (int)(w * u), (int)(h * u)), UiTheme.Text, (int)Math.Max(1, 3 * u));
-                break;
-        }
     }
 
     // The keys as the player has them.

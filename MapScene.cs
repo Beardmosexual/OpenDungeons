@@ -24,7 +24,7 @@ public sealed class MapScene
 {
     private const float Smaller = .92f, Deep = 24, Shade = .42f, ShadeDrop = 30, MaxScale = 1.46f, Rise = 200, Grow = .32f, Ink = 1.2f;
     private const int Room = MapShape.Side, Coarse = 8;
-    private const uint Two = 0x00ff00ff, Empty = 0xff100b0b;
+    private const uint Two = 0x00ff00ff;
 
     private readonly int _width, _height;
     private float Strip => Levels.Count <= 3 ? 70 : Levels.Count <= 6 ? 62 : 44;
@@ -124,7 +124,7 @@ public sealed class MapScene
     /// <summary>Draws it. <paramref name="unit"/>: the picture's pixels for one of the design's.</summary>
     public void Draw(uint[] picture, int width, int height, float unit, View view)
     {
-        Array.Fill(picture, Empty);
+        Array.Clear(picture);
         if (_colors.Length != picture.Length)
             (_colors, _outline, _hole) = (new uint[picture.Length], new byte[picture.Length], new byte[picture.Length]);
         float w = width / unit, h = height / unit;
@@ -292,7 +292,7 @@ public sealed class MapScene
                 int i = j * w + x / Coarse;
                 float u = x % Coarse / (float)Coarse;
                 float dark = (from[i] * (1 - u) + from[i + 1] * u) * (1 - v) + (from[i + w] * (1 - u) + from[i + w + 1] * u) * v;
-                if (dark > .004f)
+                if (dark > .004f && picture[y * width + x] != 0)
                     picture[y * width + x] = Times(picture[y * width + x], (uint)(256 * (1 - dark * Shade))) | 0xff000000;
             }
         });
@@ -348,7 +348,8 @@ public sealed class MapScene
                     (r, g, blue) = (r + (c & 0xff) + faint * 46, g + (c >> 8 & 0xff) + faint * 56, blue + (c >> 16 & 0xff) + faint * 74);
                 }
                 int all = points * points;
-                picture[y * side + x] = 0xff000000 | (uint)Math.Min(255, 16 + blue / all) << 16 | (uint)Math.Min(255, 11 + g / all) << 8 | (uint)Math.Min(255, 11 + r / all);
+                // (Nothing there: it is seen through.)
+                picture[y * side + x] = r + g + blue == 0 ? 0 : 0xff000000 | (uint)Math.Min(255, 16 + blue / all) << 16 | (uint)Math.Min(255, 11 + g / all) << 8 | (uint)Math.Min(255, 11 + r / all);
             }
         });
         return picture;
