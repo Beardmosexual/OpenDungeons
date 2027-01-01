@@ -171,6 +171,26 @@ lights[y - r.Y].Add((y * Wide + x, Pack(c), c, ((isMetal ? metal : Vector3.One) 
             _metal.AddRange(row);
     }
 
+    private sealed record Empty((int, int, Rect, Rect) Of, uint[] Pixels, List<(int, uint, Vector3, Vector3, float)> Metal);
+    private static Empty s_empty;
+
+    /// <summary>The ground all over and two boards with nothing on them: kept, as only what is written there changes from floor to floor.</summary>
+    public void Blank(float bright, Rect one, Vector3 metal, Rect two, Vector3 other)
+    {
+        var of = (Wide, High, one, two);
+        var known = Volatile.Read(ref s_empty);
+        if (known == null || known.Of != of)
+        {
+            Ground(new Rect(0, 0, Wide, High), bright);
+            Board(one, metal);
+            Board(two, other);
+            Volatile.Write(ref s_empty, new(of, Pixels.ToArray(), _metal.ToList()));
+            return;
+        }
+        known.Pixels.CopyTo(Pixels, 0);
+        _metal = known.Metal.ToList();
+    }
+
     /// <summary>All is drawn: what lies over the metal stays as it is.</summary>
     public void Finish() => _metal = _metal.Where(m => Pixels[m.At] == m.Drawn).ToList();
 

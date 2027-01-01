@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.74
+
+The dungeon map is faster. Its floors are drawn in about half the time as they move or come nearer, and while nothing moves it takes next to no work and memory. It looks just as before.
+
 ## 2.0.73
 
 Where a wall slides aside, in Palace of Darkness, Desert Palace and Misery Mire, the space behind it stays dark until the wall has moved. It stood there as a lit gray rectangle. With "Lantern light outdoors" off, the lantern no longer lights a cone in rooms where flames burn, such as the secret passage. Dark rooms without a flame keep it.

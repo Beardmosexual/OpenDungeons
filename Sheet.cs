@@ -49,7 +49,7 @@ public sealed class Sheet
     /// <param name="part">How much of it is seen, from 0 to 1.</param>
     public void Draw(UiPainter p, Rectangle to, float part = 1)
     {
-        var batch = (SpriteBatch)Batch.GetValue(p);
+        var batch = BatchOf(p);
         if (_new)
         {
             _new = false;
@@ -62,9 +62,19 @@ public sealed class Sheet
             }
             next.SetData(_colors);
         }
+        Put(p, _textures[_turn], to, Color.White * (p.Alpha * part));
+    }
+
+    /// <summary>What a painter draws with.</summary>
+    public static SpriteBatch BatchOf(UiPainter p) => (SpriteBatch)Batch.GetValue(p);
+
+    /// <summary>A picture with sharp pixels, among the painter's own things.</summary>
+    public static void Put(UiPainter p, Texture2D picture, Rectangle to, Color by)
+    {
+        var batch = BatchOf(p);
         batch.End();
         Begin.Invoke(p, Sharp);
-        batch.Draw(_textures[_turn], to, Color.White * (p.Alpha * part));
+        batch.Draw(picture, to, by);
         batch.End();
         Begin.Invoke(p, Soft);
     }

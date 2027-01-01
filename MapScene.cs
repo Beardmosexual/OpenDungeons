@@ -158,19 +158,23 @@ public sealed class MapScene
         }
     }
 
-    private static uint Between(uint a, uint b, uint part)
-    {
-        uint low = (a & Two) * (256 - part) + (b & Two) * part >> 8 & Two;
-        uint high = (a >> 8 & Two) * (256 - part) + (b >> 8 & Two) * part & ~Two;
-        return low | high;
-    }
-
     private void Lay(MapLevel level, int width, int x0, int x1, int y0, int y1, float scale, float left, float top)
     {
         int size = Math.Clamp((int)MathF.Floor(MathF.Log2(1 / scale) + .25f), 0, MapTile.Sizes - 1), side = Room >> size;
         float step = 1 / scale / (1 << size);
         int columns = level.Tiles.GetLength(0), rows = level.Tiles.GetLength(1);
         bool sharp = scale >= 1.5f;
+        // Where each of the picture's columns is in the tiles: the same in every row.
+        if (_across.Length < width)
+            _across = new Across[width];
+        for (int x = x0; x < x1; x++)
+        {
+            float u = (x + .5f - left) * step;
+            int column = (int)MathF.Floor(u / side);
+            u = u - column * side - (sharp ? 0 : .5f);
+            int u0 = Math.Clamp((int)MathF.Floor(u), 0, side - 1);
+            _across[x] = new(column, u0, Math.Min(side - 1, u0 + 1), u <= 0 || sharp ? 0 : (uint)((u - u0) * 256));
+        }
         Parallel.For(y0, y1, y =>
         {
             int at = y * width;
@@ -184,24 +188,63 @@ public sealed class MapScene
             v = v - row * side - (sharp ? 0 : .5f);
             int v0 = Math.Clamp((int)MathF.Floor(v), 0, side - 1), v1 = Math.Min(side - 1, v0 + 1);
             uint pv = v <= 0 || sharp ? 0 : (uint)((v - v0) * 256);
-            for (int x = x0; x < x1; x++)
+            // Tile by tile.
+            for (int x = x0, end; x < x1; x = end)
             {
-                float u = (x + .5f - left) * step;
-                int column = (int)MathF.Floor(u / side);
+                int column = _across[x].Column;
+                for (end = x + 1; end < x1 && _across[end].Column == column;)
+                    end++;
                 if (column < 0 || column >= columns || level.Tiles[column, row] is not { } tile)
                     continue;
-                u = u - column * side - (sharp ? 0 : .5f);
-                int u0 = Math.Clamp((int)MathF.Floor(u), 0, side - 1), u1 = Math.Min(side - 1, u0 + 1);
-                uint pu = u <= 0 || sharp ? 0 : (uint)((u - u0) * 256);
-                int a = v0 * side + u0, b = v0 * side + u1, c = v1 * side + u0, d = v1 * side + u1;
+                var across = _across.AsSpan(x, end - x);
                 var colors = tile.Colors[size];
-                _colors[at + x] = Between(Between(colors[a], colors[b], pu), Between(colors[c], colors[d], pu), pv);
-                byte Mix(byte[] of) => (byte)(((of[a] * (256 - pu) + of[b] * pu) * (256 - pv) + (of[c] * (256 - pu) + of[d] * pu) * pv) >> 16);
-                _outline[at + x] = Mix(tile.Outline[size]);
-                _hole[at + x] = Mix(tile.Hole[size]);
+                var to = _colors.AsSpan(at + x, across.Length);
+                if (sharp)
+                {
+                    var line = colors.AsSpan(v0 * side, side);
+                    for (int i = 0; i < to.Length; i++)
+                        to[i] = line[across[i].From];
+                }
+                else
+                {
+                    ReadOnlySpan<uint> upper = colors.AsSpan(v0 * side, side), lower = colors.AsSpan(v1 * side, side);
+                    for (int i = 0; i < to.Length; i++)
+                    {
+                        var (_, u0, u1, pu) = across[i];
+                        uint a = upper[u0], b = upper[u1], c = lower[u0], d = lower[u1];
+                        if ((a | b | c | d) != 0)
+                            to[i] = Joined(Between(Between(Apart(a), Apart(b), pu), Between(Apart(c), Apart(d), pu), pv));
+                    }
+                }
+                if (!MapTile.IsNone(tile.Outline[size], size))
+                    Mix(tile.Outline[size], across, _outline.AsSpan(at + x, across.Length));
+                if (!MapTile.IsNone(tile.Hole[size], size))
+                    Mix(tile.Hole[size], across, _hole.AsSpan(at + x, across.Length));
+            }
+
+            void Mix(byte[] of, ReadOnlySpan<Across> across, Span<byte> to)
+            {
+                ReadOnlySpan<byte> upper = of.AsSpan(v0 * side, side), lower = of.AsSpan(v1 * side, side);
+                for (int i = 0; i < to.Length; i++)
+                {
+                    var (_, u0, u1, pu) = across[i];
+                    uint a = upper[u0], b = upper[u1], c = lower[u0], d = lower[u1];
+                    if ((a | b | c | d) != 0)
+                        to[i] = (byte)(((a * (256 - pu) + b * pu) * (256 - pv) + (c * (256 - pu) + d * pu) * pv) >> 16);
+                }
             }
         });
     }
+
+    // A column of the picture: the tiles' column it is in, the two of that one's own it lies between, and how near the second.
+    private readonly record struct Across(int Column, int From, int To, uint Part);
+    private Across[] _across = Array.Empty<Across>();
+
+    // A color with room beside each of its four parts, to work on all of them at once.
+    private const ulong Four = 0x00ff00ff00ff00ff;
+    private static ulong Apart(uint c) => c & Two | (ulong)(c >> 8 & Two) << 32;
+    private static uint Joined(ulong c) => (uint)c | (uint)(c >> 32) << 8;
+    private static ulong Between(ulong a, ulong b, uint part) => a * (256 - part) + b * part >> 8 & Four;
 
     private static uint Times(uint color, uint part) => (color & Two) * part >> 8 & Two | (color >> 8 & Two) * part & ~Two;
 
@@ -217,31 +260,37 @@ public sealed class MapScene
             var since = new int[Lane];
             Array.Fill(since, int.MaxValue / 2);
             for (int y = y0; y < y1; y++)
-                for (int x = from; x < to; x++)
+            {
+                var colors = _colors.AsSpan(y * width + from, to - from);
+                var outline = _outline.AsSpan(y * width + from, to - from);
+                var far = since.AsSpan(0, to - from);
+                for (int n = 0; n < colors.Length; n++)
                 {
-                    int i = y * width + x;
-                    uint color = _colors[i], alpha = color >> 24;
-                    ref int far = ref since[x - from];
-                    if (_outline[i] >= 128)
+                    uint color = colors[n], alpha = color >> 24;
+                    if (outline[n] >= 128)
                     {
+                        int x = from + n, i = y * width + x;
                         bool edge = x - ink < x0 || x + ink >= x1 || y - ink < y0 || y + ink >= y1
                             || _outline[i - ink] < 128 || _outline[i + ink] < 128 || _outline[i - ink * width] < 128 || _outline[i + ink * width] < 128;
-                        _colors[i] = edge ? line : inside;
-                        far = alpha >= 128 ? 0 : far + 1;
+                        colors[n] = edge ? line : inside;
+                        far[n] = alpha >= 128 ? 0 : far[n] + 1;
                         continue;
                     }
-                    if (alpha == 255)
+                    if (alpha >= 128)
                     {
-                        far = 0;
-                        continue;
+                        far[n] = 0;
+                        if (alpha == 255)
+                            continue;
                     }
-                    far = alpha >= 128 ? 0 : far + 1;
-                    if (far > (_hole[i] >= 128 ? deep * 7 / 16 : deep))
+                    else if (++far[n] > deep)
                         continue;
-                    float light = .62f - .28f * far / deep;
+                    if (far[n] > (_hole[y * width + from + n] >= 128 ? deep * 7 / 16 : deep))
+                        continue;
+                    float light = .62f - .28f * far[n] / deep;
                     uint side = Premade((int)(level.Edge.R * light), (int)(level.Edge.G * light), (int)(level.Edge.B * light), 255);
-                    _colors[i] = color + Times(side, 256 - alpha - (alpha >> 7));
+                    colors[n] = color + Times(side, 256 - alpha - (alpha >> 7));
                 }
+            }
         });
     }
 
@@ -261,11 +310,16 @@ public sealed class MapScene
             }
     }
 
+    private float[] _shadow = Array.Empty<float>(), _blurred = Array.Empty<float>();
+
     // A soft shadow of the floor on what is under it.
     private void Shadow(uint[] picture, int width, int height, int x0, int x1, int y0, int y1, int drop)
     {
         int w = width / Coarse + 2, h = height / Coarse + 2;
-        var from = new float[w * h];
+        if (_shadow.Length < w * h)
+            (_shadow, _blurred) = (new float[w * h], new float[w * h]);
+        var (from, next) = (_shadow, _blurred);
+        Array.Clear(from);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
@@ -275,16 +329,23 @@ public sealed class MapScene
             }
         for (int pass = 0; pass < 2; pass++)
         {
-            var next = new float[w * h];
-            for (int y = 0; y < h; y++)
+            bool across = pass == 0;
+            var (soft, sharp) = (next, from);
+            Parallel.For(0, h, y =>
+            {
                 for (int x = 0; x < w; x++)
                 {
                     float sum = 0;
-                    for (int k = -3; k <= 3; k++)
-                        sum += pass == 0 ? from[y * w + Math.Clamp(x + k, 0, w - 1)] : from[Math.Clamp(y + k, 0, h - 1) * w + x];
-                    next[y * w + x] = sum / 7;
+                    if (across && x >= 3 && x < w - 3)
+                        foreach (float one in sharp.AsSpan(y * w + x - 3, 7))
+                            sum += one;
+                    else
+                        for (int k = -3; k <= 3; k++)
+                            sum += across ? sharp[y * w + Math.Clamp(x + k, 0, w - 1)] : sharp[Math.Clamp(y + k, 0, h - 1) * w + x];
+                    soft[y * w + x] = sum / 7;
                 }
-            from = next;
+            });
+            (from, next) = (next, from);
         }
         Parallel.For(0, height, y =>
         {
@@ -293,6 +354,11 @@ public sealed class MapScene
             for (int x = 0; x < width; x++)
             {
                 int i = j * w + x / Coarse;
+                if (x % Coarse == 0 && from[i] + from[i + 1] + from[i + w] + from[i + w + 1] <= .004f)
+                {
+                    x += Coarse - 1;
+                    continue;
+                }
                 float u = x % Coarse / (float)Coarse;
                 float dark = (from[i] * (1 - u) + from[i + 1] * u) * (1 - v) + (from[i + w] * (1 - u) + from[i + w + 1] * u) * v;
                 if (dark > .004f && picture[y * width + x] != 0)

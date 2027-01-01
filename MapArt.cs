@@ -77,6 +77,9 @@ public sealed class MapTile
     // Most rooms have no hole and no part that is not known: they share what says so.
     private static readonly byte[][] _none = Enumerable.Range(0, Sizes).Select(s => new byte[(MapShape.Side >> s) * (MapShape.Side >> s)]).ToArray();
 
+    /// <summary>There is nothing at all in one of them.</summary>
+    public static bool IsNone(byte[] of, int size) => of == _none[size];
+
     private static byte[] OrNone(byte[] of, int size) => of.AsSpan().IndexOfAnyExcept((byte)0) < 0 ? _none[size] : of;
 
     private static byte[] Smaller(byte[] from, int side, int size)

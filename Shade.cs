@@ -1028,7 +1028,7 @@ public sealed class Shade
     {
         // Another mod may hold the dark back while it shows a picture of its own, such as the room he has just left.
         float seen = AppContext.GetData("OpenDungeons.DarkShown") is float shown ? shown : 1;
-        if (!_on || seen <= 0)
+        if (!_on || seen <= 0 || Trial.IsOver)
             return;
         bool made = Make();
         if (_patches.Count == 0)

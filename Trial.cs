@@ -16,6 +16,9 @@ public sealed class Trial
     private readonly Func<MapScreen> _open;
     private readonly Action<string> _log;
     private MapScreen _map;
+
+    /// <summary>The map is over the game. In play nothing of this mod's is drawn under it then, so neither is it here.</summary>
+    public static bool IsOver { get; private set; }
     private bool _wanted;
 
     private Trial(Func<MapScreen> open, Action<string> log) => (_open, _log) = (open, log);
@@ -57,11 +60,15 @@ public sealed class Trial
 
     private void Start(object section)
     {
-        _map = null;
+        End();
         _wanted = section.GetType().GetProperty("Name")?.GetValue(section) as string == Section;
     }
 
-    private void End() => (_map, _wanted) = (null, false);
+    private void End()
+    {
+        _map?.OnClose();
+        (_map, _wanted, IsOver) = (null, false, false);
+    }
 
     private void Step()
     {
@@ -77,6 +84,7 @@ public sealed class Trial
     {
         if (_map is not { } map)
             return;
+        IsOver = true;
         map.PlayMove();
         map.Draw(p);
     }

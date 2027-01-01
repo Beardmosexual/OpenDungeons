@@ -47,6 +47,12 @@ public sealed class MapScreen : ModHdScreen
 
     public override bool KeepsSound => true;
 
+    public override void OnClose()
+    {
+        _keptBoards.Drop();
+        _keptScene.Drop();
+    }
+
     private float SceneWidth => _wide / _unit;
     private float SceneHeight => _high / _unit;
     private bool IsNear => _zoomTo > 1;
@@ -212,6 +218,7 @@ public sealed class MapScreen : ModHdScreen
     // The window's pixels for one of the design's.
     private float _pixel = 1;
 
+    private readonly Kept _keptBoards = new(), _keptScene = new();
     private uint[] _cells = Array.Empty<uint>();
     private Boards _boards;
     private (int, int, int, int) _boardsOf;
@@ -233,6 +240,7 @@ public sealed class MapScreen : ModHdScreen
         _cell = k;
         var now = (wide, high, _chosen, _map.Version);
         int beat = (int)(Age * BeatsPerSecond);
+        bool changed = false;
         if (_boardsOf != now)
         {
             if (_cells.Length != wide * high)
@@ -246,8 +254,9 @@ public sealed class MapScreen : ModHdScreen
         {
             _beat = beat;
             _boards.Shine(beat / BeatsPerSecond);
+            changed = true;
         }
-        p.Pixels(wide, high, _cells, new Rectangle(0, 0, wide * k, high * k));
+        _keptBoards.Draw(p, wide, high, _cells, changed, new Rectangle(0, 0, wide * k, high * k));
         int side = SideCells * k;
         float u = _pixel = p.S / 1.5f;
         DrawScene(p, new Rectangle(side, 6 * k, p.Width - side * 2, p.Height - 12 * k), u);
@@ -298,15 +307,14 @@ public sealed class MapScreen : ModHdScreen
 
     private void DrawBoards(Boards b)
     {
-        b.Ground(new Rectangle(0, 0, b.Wide, b.High), .55f);
         Rectangle left = new(5, 8, SideCells - 8, b.High - 14), right = left with { X = b.Wide - SideCells + 3 };
+        b.Blank(.55f, _swapped ? right : left, Boards.Green, _swapped ? left : right, Boards.Gold);
         BoardOfFloors(b, _swapped ? right : left);
         BoardOfFound(b, _swapped ? left : right);
     }
 
     private void BoardOfFloors(Boards b, Rectangle r)
     {
-        b.Board(r, Boards.Green);
         var words = _map.Plan.Name.Split(' ');
         var lines = new List<string>();
         foreach (string word in words)
@@ -353,7 +361,6 @@ public sealed class MapScreen : ModHdScreen
 
     private void BoardOfFound(Boards b, Rectangle r)
     {
-        b.Board(r, Boards.Gold);
         var items = new[] { (MenuPicture.Map, _map.HasMap), (MenuPicture.Compass, _map.HasCompass), (MenuPicture.BigKey, _map.HasBigKey) };
         int left = r.X + 10, right = r.Right - 11, y = r.Y + 14;
         for (int i = 0; i < items.Length; i++)
@@ -414,7 +421,7 @@ public sealed class MapScreen : ModHdScreen
             _picture = new uint[w * h];
         else if (_drawn == (_map.Version, w, view, coarse))
         {
-            p.Pixels(w, h, _picture, new Rectangle(area.X, area.Y, w * coarse, h * coarse));
+            _keptScene.Draw(p, w, h, _picture, false, new Rectangle(area.X, area.Y, w * coarse, h * coarse));
             return;
         }
         var clock = Stopwatch.StartNew();
@@ -422,7 +429,7 @@ public sealed class MapScreen : ModHdScreen
         TurnAround(_picture, w);
         _took = clock.Elapsed.TotalSeconds;
         _drawn = (_map.Version, w, view, coarse);
-        p.Pixels(w, h, _picture, new Rectangle(area.X, area.Y, w * coarse, h * coarse));
+        _keptScene.Draw(p, w, h, _picture, true, new Rectangle(area.X, area.Y, w * coarse, h * coarse));
     }
 
     // Each floor by itself, small.
