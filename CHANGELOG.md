@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.75
+
+In the hallway behind Hyrule Castle's throne room, the walls' dark tops stay dark while the view slides to or from the passages on its sides. The room Link left lit up there, and black rectangles lay over it on the way to the left passage.
+
 ## 2.0.74
 
 The dungeon map is faster. Its floors are drawn in about half the time as they move or come nearer, and while nothing moves it takes next to no work and memory. It looks just as before.

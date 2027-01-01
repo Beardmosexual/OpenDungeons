@@ -471,6 +471,8 @@ public sealed class Director
         // (From one floor on to the next: this one was not up in the state loaded.)
         if (map == null || _map != null)
             (_upInState, _steps) = (false, null);
+        if (_map == null)
+            (_goneRoom, _goneDark, Beside) = (-1, 0, (-1, new()));   // he comes from no floor: not from the one he was on before that
         Leave();
         if (map == null)
             return false;
@@ -528,7 +530,9 @@ public sealed class Director
     }
 
     // The rooms seen beside those of the floor while the view slides over: he may come from a floor, or from outside of any.
-    private List<(int, int, int)> Behind() => _placed ? new() : _gone is var (x, y) && _goneRoom >= 0 ? new() { (_goneRoom, x, y) } : Left();
+    // (Where it is seen, not where its number would put it: some doors lead to a room of another row.)
+    private List<(int, int, int)> Behind() => _placed ? new() : _gone is not var (x, y) ? Left()
+        : _goneRoom >= 0 ? new() { (_goneRoom, x, y) } : Left().Take(1).Select(r => (r.Item1, x, y)).ToList();
 
     // The top left of the room that is coming in. While the view slides from one room to the next, Link is still in the one he
     // leaves, and the game's rooms are side by side as their numbers are.

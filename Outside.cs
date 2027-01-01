@@ -90,7 +90,8 @@ public sealed class Outside
         var (room, quarters) = Beside();
         if (!sliding || room < 0 || room != _before && room != _room)
             return new();
-        int left = (room & 15) * Side * Tile, top = (room >> 4) * Side * Tile, inLeft = (_room & 15) * Side * Tile, inTop = (_room >> 4) * Side * Tile;
+        var (left, top) = Place(room);
+        int inLeft = (_room & 15) * Side * Tile, inTop = (_room >> 4) * Side * Tile;
         return quarters.Select(q => q with { X = q.X + left, Y = q.Y + top })
             .Where(q => q.X < inLeft || q.Y < inTop || q.X >= inLeft + Side * Tile || q.Y >= inTop + Side * Tile).ToList();
     }
@@ -106,8 +107,22 @@ public sealed class Outside
             return rooms;
         foreach (int room in new[] { _room, _before })
             if (room >= 0)
-                rooms.Add((room, (room & 15) * Side * Tile, (room >> 4) * Side * Tile));
+                rooms.Add((room, Place(room).X, Place(room).Y));
         return rooms;
+    }
+
+    // Where a room's top left is seen. The one he comes from is beside the one he comes into, also where their numbers are not
+    // side by side: some doors lead to a room of another row (behind the throne room).
+    private (int X, int Y) Place(int room) => room == _before && _beforeAt is var (x, y) ? (x, y) : ((room & 15) * Side * Tile, (room >> 4) * Side * Tile);
+
+    private (int X, int Y)? _beforeAt;
+
+    // As the view starts to go over, Link stands in the room he leaves, in the place the game gives it.
+    private static (int, int)? BesideOf(int room)
+    {
+        const int Full = Side * Tile;
+        int x = Game.Link.X + 8 & ~(Full - 1), y = Game.Link.Y + 12 & ~(Full - 1);
+        return Math.Abs(x / Full - (room & 15)) + Math.Abs(y / Full - (room >> 4)) == 1 ? (x, y) : null;
     }
 
     private void See(bool inside, bool still, bool sparks)
@@ -119,7 +134,7 @@ public sealed class Outside
             if (_loaded.Waits)
                 return;
             if (room != _room)
-                (_before, _room) = (_room, room);
+                (_before, _room, _beforeAt) = (_room, room, BesideOf(room));
             else if (still)
                 _before = -1;
             else if (_frame % 2 != 0)
