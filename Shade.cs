@@ -63,7 +63,7 @@ public sealed class Shade
     private Tops _tops;
     private float _topDark;
     private readonly Options _options;
-    private readonly LampReach _reach = new();
+    private LampReach _reach = new();
     // What is in the way at a point, and a number that changes with it.
     private Func<int, float, float, byte> _at;
     private int _changes;
@@ -188,8 +188,12 @@ public sealed class Shade
         {
             var view = Game.World.View;
             _pools.Step(here?.Room ?? 0, view.X, view.Y, view.Width, view.Height, torches, _flames.Burning(sparks));
+            _mine.Clear();
             foreach (var s in sparks.Where(s => s.Much > 0))
+            {
                 Game.World.Lights.Glow(s.X, s.Y, s.Reach, strength: Math.Min(1, s.Much));
+                _mine.Add((s.X, s.Y, s.Reach));
+            }
         }
     }
 
@@ -202,11 +206,16 @@ public sealed class Shade
     private void Stand(Body[] bodies)
     {
         Solids.Beat();
+        _frames++;
+        Light.Look();
+        if (_reach.Length < Light.LampLength)
+            _reach = new LampReach(length: Light.LampLength);
         (Solids.Block, _living) = (_options.SolidBlocks, _options.LivingBlocks);
         _standing = _bodies = Array.FindAll(bodies, b => b.Living ? _living : Solids.Block);
     }
 
     private bool _living;
+    private int _frames;
 
     // The item menu comes down over the picture's middle, the HUD under it.
     private static int HudDown() => Math.Max(0, -(short)Game.Memory.BG3VOFS_copy2);
@@ -252,6 +261,7 @@ public sealed class Shade
             _kept[i] = _by[i].Length > 0 ? default : kept;
         }
         _patches.Clear();
+        _others = (_map == null ? _dusk > 0 : _dark.Any(d => d > 0)) ? OtherLights.InView(_view, _ox, _oy, _frames, _map == null ? _mine : null) : Array.Empty<OtherLight>();
         if (_map == null)
         {
             Plain();
@@ -416,6 +426,7 @@ public sealed class Shade
     private int _nears;
     private readonly List<(int X, int Y)> _nearFires = new();
     private readonly List<int> _nearWays = new();
+    private readonly List<int> _nearOthers = new();
     private bool _nearLamp;
 
     private static bool Meets((int L, int T, int R, int B) a, int l, int t, int r, int b) => a.L < r && a.R > l && a.T < b && a.B > t;
@@ -438,6 +449,10 @@ public sealed class Shade
         foreach (var (x, y) in Fires)
             if (Meets((x - Light.FireLength, y - Light.FireLength, x + Light.FireLength, y + Light.FireLength), l, t, r, b))
                 _nearFires.Add((x, y));
+        _nearOthers.Clear();
+        for (int i = 0; i < _others.Length; i++)
+            if (Meets(Place(_others[i]), l, t, r, b))
+                _nearOthers.Add(i);
         _nearWays.Clear();
         if (zone < 0)
             return;
@@ -657,7 +672,7 @@ public sealed class Shade
         if (lamp)
             lit.Add(Around());
         Lay(x0, y0, x1, y1, lit,
-            (x, y) => All(x, y) is > 0.004f and var all ? Less(Got(x, y) * (1 - UnderTop(x, y)), all, _pools.At(x, y)) : 0,
+            (x, y) => All(x, y) is > 0.004f and var all ? Less(Math.Max(Got(x, y) * (1 - UnderTop(x, y)), OthersRound(x, y)), all, _pools.At(x, y)) : 0,
             OfSprite, null, 0, Glow.All, lamp);
         Glows(x0, y0, x1, y1, InDark);
 
@@ -669,6 +684,8 @@ public sealed class Shade
             for (int n = 0; n < _nears; n++)
                 if (_sparks[_nearby[n]] is var s)
                     all = Math.Max(all, Math.Min(1, s.Much) * Light.Round(x - s.X, y - s.Y, s.Reach));
+            // (Those of other mods it shows as they are: the lamp's shade takes nothing of them.)
+            all = Math.Max(all, OthersRound(x, y));
             return all;
         }
         float Got(int x, int y)
@@ -685,6 +702,7 @@ public sealed class Shade
         float OfSprite(int x, int y, float light)
         {
             var pool = _pools.At(x, y);
+            light = Math.Max(light, OthersRound(x, y));
             float none = Bright(0, pool);
             return Math.Max(0, 1 - (none + light * (Bright(1, pool) - none)) / Bright(All(x, y), pool));
         }
@@ -708,6 +726,8 @@ public sealed class Shade
                 light = Math.Max(light, Light.Fire(x - fx, y - fy));
         if (_nears > 0)
             light = Light.Add(light, SparksAt(x, y, Glow.All));
+        if (_nearOthers.Count > 0)
+            light = Math.Max(light, OthersAt(x, y));
         foreach (int i in _nearWays)
         {
             if (!Hidden(_beams.LevelOf(i, zone), x, y))
@@ -719,6 +739,7 @@ public sealed class Shade
     private void Dark(int zone, int left, int top, int right, int bottom)
     {
         var lit = AroundSparks(Glow.All);
+        lit.AddRange(_others.Select(Place));
         lit.AddRange(Fires.Select(f => (f.X - Light.FireLength, f.Y - Light.FireLength, f.X + Light.FireLength, f.Y + Light.FireLength)));
         if (_lamp.Flicker > 0)
             lit.Add(Around());
@@ -726,7 +747,47 @@ public sealed class Shade
             if (_ways[i] > 0 && _dark[_map.Doorways[i].Other(zone)] <= 0)
                 lit.Add(_beams.Place(i, zone));
         float shown = _shown[zone];
-        Lay(left, top, right, bottom, lit, (x, y) => 1 - shown * (1 - DarkAt(zone, x, y)), (_, _, light) => 1 - shown * (1 - _dark[zone] * (1 - light)), 1 - shown * (1 - _dark[zone]), 0, Glow.All, true, zone);
+        Lay(left, top, right, bottom, lit, (x, y) => 1 - shown * (1 - DarkAt(zone, x, y)), (x, y, light) => 1 - shown * (1 - _dark[zone] * (1 - (_nearOthers.Count > 0 ? Math.Max(light, OthersAt(x, y)) : light))), 1 - shown * (1 - _dark[zone]), 0, Glow.All, true, zone);
+    }
+
+    // The lights of other mods in the picture, and what gets where of each.
+    // (Those of this mod are among them where the game does the lighting.)
+    private readonly List<(int X, int Y, int Reach)> _mine = new();
+    private OtherLight[] _others = Array.Empty<OtherLight>();
+    private readonly List<LampReach> _othersReach = new();
+
+    private static (int L, int T, int R, int B) Place(OtherLight o) =>
+        ((int)MathF.Floor(o.X - o.Reach), (int)MathF.Floor(o.Y - o.Reach), (int)MathF.Ceiling(o.X + o.Reach), (int)MathF.Ceiling(o.Y + o.Reach));
+
+    // Theirs as the game shows them, through anything.
+    private float OthersRound(int x, int y)
+    {
+        float light = 0;
+        foreach (int i in _nearOthers)
+            light = Math.Max(light, _others[i].Much * Light.Round(x - _others[i].X, y - _others[i].Y, _others[i].Reach));
+        return light;
+    }
+
+    // As bright as in the game's own dark rooms, where the strongest counts; but here the walls stop them, as they do the lamp's. They
+    // are on the level Link is on: the game gives them none.
+    private float OthersAt(int x, int y)
+    {
+        float light = 0;
+        if (IsHollow(x, y) || IsPit(_lamp.Level, x, y) || Hidden(_lamp.Level, x, y))
+            return 0;
+        foreach (int i in _nearOthers)
+        {
+            ref readonly var o = ref _others[i];
+            float one = o.Much * Light.Round(x - o.X, y - o.Y, o.Reach);
+            if (one <= light)
+                continue;
+            while (_othersReach.Count <= i)
+                _othersReach.Add(null);
+            if (_othersReach[i] == null || _othersReach[i].Length < o.Reach)
+                _othersReach[i] = new LampReach(length: (int)o.Reach + 32);
+            light = Math.Max(light, one * _othersReach[i].At(new Lamp((int)o.X, (int)o.Y - LampReach.Feet, 0, 0, 1, _lamp.Level, 0), x, y, _at, _changes, Array.Empty<Body>(), -1));
+        }
+        return light;
     }
 
     // Lays a shade on a rectangle: small cells where some light can be, a sprite's pixels one by one (sprite: its shade

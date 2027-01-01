@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.77
+
+Lights of other mods now show in this mod's dark rooms and caves, such as those of Death Mountain. Before, its darkness covered them. A mod only has to add its light with Triforge's own Game.World.Lights. The lantern also follows Triforge's option "Lamp's reach" now, in dark rooms, caves and outdoors.
+
 ## 2.0.76
 
 The game no longer stops at the door of a shop when a seed of the Randomizer and another mod that changes shops are played with this one. The two mods asked each other without end.

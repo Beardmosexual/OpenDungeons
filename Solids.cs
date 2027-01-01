@@ -381,12 +381,23 @@ public sealed class LampReach
     // Where his lamp is, down from his middle, and the points it shines from, for soft edges.
     public const int Feet = 4;
     private const int Aside = 3;
-    private const int Cell = 4, Around = Light.LampLength / Cell + 2, Across = Around * 2 + 1;
+    private const int Cell = 4;
+    private readonly int Around, Across;
     // Worked out as it is asked for: -1 not yet.
-    private readonly float[] _reach = new float[Across * Across];
+    private readonly float[] _reach;
     // One ray instead of three, for a small light.
     private readonly bool _small;
-    public LampReach(bool small = false) => _small = small;
+
+    /// <summary>How far from it is worked out.</summary>
+    public int Length { get; }
+
+    public LampReach(bool small = false, int length = 88)
+    {
+        (_small, Length, Around) = (small, length, length / Cell + 2);
+        Across = Around * 2 + 1;
+        _reach = new float[Across * Across];
+    }
+
     private (int X, int Y, int Level, int Changes) _from = (int.MinValue, 0, 0, 0);
 
     /// <summary>At a point. <paramref name="changes"/>: a number that changes with what is in the way.</summary>

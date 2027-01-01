@@ -43,8 +43,16 @@ public static class Light
     /// </summary>
     public static bool Peeks(int across, int depth) => Math.Abs(across) <= InLine && Math.Abs(depth) <= Reach;
 
-    /// <summary>How far the lamp lights.</summary>
-    public const int LampLength = 88;
+    /// <summary>How far the lamp lights, by the game's option "Lamp's reach" (from Triforge 1.15.0 on).</summary>
+    public static int LampLength { get; private set; } = UsualLamp;
+    private const int UsualLamp = 88;
+    // (Not in the modding API. The game keeps it from a quarter to three times.)
+    private static readonly Func<float> LampReach = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Triforge.Presentation.Hd.HdScene")).FirstOrDefault(t => t != null)
+        ?.GetProperty("LampReach", typeof(float))?.GetMethod?.CreateDelegate<Func<float>>();
+
+    /// <summary>Once a frame: the player may have changed it.</summary>
+    public static void Look() => LampLength = LampReach == null ? UsualLamp : (int)MathF.Round(UsualLamp * Math.Clamp(LampReach(), 0.25f, 3));
+
     private const float Ambient = 0.06f, PerTorch = 0.22f, RoomAmbient = 0.58f, RoomPerTorch = 0.08f;
 
     /// <summary>
