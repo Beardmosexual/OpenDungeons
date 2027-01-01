@@ -59,7 +59,28 @@ public sealed class Tops
     {
         const int Tile = 0x3ff;
         var m = Game.Memory;
+        if (words == null && HasMovingWall())
+        {
+            Look(room, Seen, i => m.Get_attributes_for_tile(Seen(i) & Tile), m.dung_hdr_bg2_properties);
+            return;
+        }
         Look(room, words ?? (i => m.Get_dung_bg2(i)), words != null ? i => Painter.Behavior(words(i)) : m.submodule_index == 0 ? i => m.dung_bg2_attr_table[i] : i => m.Get_attributes_for_tile(m.Get_dung_bg2(i) & Tile), m.dung_hdr_bg2_properties);
+    }
+
+    // A wall that moves aside, until it has: it is on the other level, in front of the way it hides, and its own top with it.
+    private static bool HasMovingWall()
+    {
+        const int First = 28, Last = 29;
+        return Game.Memory.Get_dung_hdr_tag(0) is >= First and <= Last || Game.Memory.Get_dung_hdr_tag(1) is >= First and <= Last;
+    }
+
+    // The tile seen in such a room.
+    private static ushort Seen(int i)
+    {
+        const int Tile = 0x3ff, Nothing = 0x1ec;
+        var m = Game.Memory;
+        int x = i % Side + ((short)m.dung_floor_x_offs + 4 >> 3);
+        return (uint)x < Side && m.Get_dung_bg1(i / Side * Side + x) is var word && (word & Tile) is not (0 or Nothing) ? word : m.Get_dung_bg2(i);
     }
 
     /// <summary>The same. <paramref name="words"/>: its lower tile map, <paramref name="kinds"/>: its tile behaviors,

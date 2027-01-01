@@ -305,6 +305,16 @@ public sealed class Shade
         return light <= 0 || Hidden(_lamp.Level, x, y) ? 0 : light * _reach.At(_lamp, x, y, _at, _changes, _near, skip);
     }
 
+    // How much of his lamp's light a dark room takes: all of it, but with the lamp's light switched off only where no fire
+    // burns. The game too lights the lamp only in a room without one. (Told by how dark it is, so that it goes as gently.)
+    private float LampIn(int zone)
+    {
+        if (_options.Lantern || _dark[zone] <= 0)
+            return 1;
+        float one = Light.Dark(1);
+        return Math.Clamp((_dark[zone] / (_options.Darkness / 100f) - one) / (1 - one), 0, 1);
+    }
+
     // One spark's light at a point.
     private float SparkAt(int index, float x, float y)
     {
@@ -494,8 +504,10 @@ public sealed class Shade
             if (b.Figure is not { } face)
                 continue;
             face.Lights.Clear();
-            if (b.Level >= _lamp.Level)
-                Shine(b, face, _lamp.X, _lamp.Y, x => LampAt(x, b.Y, b.Slot), Glow.Lamp);
+            int zone = _map?.ZoneAt((int)b.X, (int)b.Y) ?? -1;
+            float much = zone < 0 ? 1 : LampIn(zone);
+            if (b.Level >= _lamp.Level && much > 0)
+                Shine(b, face, _lamp.X, _lamp.Y, x => much * LampAt(x, b.Y, b.Slot), Glow.Lamp);
             for (int i = 0; i < _sparks.Length; i++)
                 if (b.Level >= _sparks[i].Level && Math.Abs(b.X - _sparks[i].X) < _sparks[i].Reach + 20 && Math.Abs(b.Y - _sparks[i].Y) < _sparks[i].Reach + 20)
                 {
@@ -506,7 +518,6 @@ public sealed class Shade
                         if ((_sparks[i].Of & of) != 0)
                             Shine(b, face, _sparks[i].X, _sparks[i].Y, x => Reaching(index, x, b.Y, b.Slot), of);
                 }
-            int zone = _map?.ZoneAt((int)b.X, (int)b.Y) ?? -1;
             if (zone < 0 || _dark[zone] <= 0)
                 continue;
             foreach (int i in _map.WaysOf(zone))
@@ -691,7 +702,7 @@ public sealed class Shade
         float dark = _dark[zone];
         if (dark <= 0)
             return 0;
-        float light = _nearLamp ? LampAt(x, y) : 0;
+        float light = _nearLamp ? LampAt(x, y) * LampIn(zone) : 0;
         foreach (var (fx, fy) in _nearFires)
             if (Math.Abs(x - fx) < Light.FireLength && Math.Abs(y - fy) < Light.FireLength)
                 light = Math.Max(light, Light.Fire(x - fx, y - fy));

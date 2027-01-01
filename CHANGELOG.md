@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.73
+
+Where a wall slides aside, in Palace of Darkness, Desert Palace and Misery Mire, the space behind it stays dark until the wall has moved. It stood there as a lit gray rectangle. With "Lantern light outdoors" off, the lantern no longer lights a cone in rooms where flames burn, such as the secret passage. Dark rooms without a flame keep it.
+
 ## 2.0.72
 
 A sword beam drawn by another mod can now have light in the beam's own color, which ends as the beam hits something. On its own, this mod looks and plays as before.
