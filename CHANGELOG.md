@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.76
+
+The game no longer stops at the door of a shop when a seed of the Randomizer and another mod that changes shops are played with this one. The two mods asked each other without end.
+
 ## 2.0.75
 
 In the hallway behind Hyrule Castle's throne room, the walls' dark tops stay dark while the view slides to or from the passages on its sides. The room Link left lit up there, and black rectangles lay over it on the way to the left passage.

@@ -165,29 +165,29 @@ public sealed class Randomized
 
     // ---- What it is asked by a room ----
 
-    private Func<ItemSource, ReceiptId, ModImage> _picture;
-    private Func<ItemSource, ReceiptId, ReceiptId?> _standing;
-    private Func<ShopPlace, ShopWare> _wares;
-    private Func<RoomId, AreaId, bool> _hidden, _silent;
-    private Func<RoomId, AreaId, bool?> _dark;
+    private readonly Asked<Func<ItemSource, ReceiptId, ModImage>> _picture = new();
+    private readonly Asked<Func<ItemSource, ReceiptId, ReceiptId?>> _standing = new();
+    private readonly Asked<Func<ShopPlace, ShopWare>> _wares = new();
+    private readonly Asked<Func<RoomId, AreaId, bool>> _hidden = new(), _silent = new();
+    private readonly Asked<Func<RoomId, AreaId, bool?>> _dark = new();
 
     // It sets them anew with each seed.
     private void Wrap()
     {
         var looks = Game.Items.Looks;
-        if (looks.StandingPicture is { } picture && picture != _picture)
-            looks.StandingPicture = _picture = (lies, item) => picture(Lying(lies), item);
-        if (looks.Standing is { } standing && standing != _standing)
-            looks.Standing = _standing = (lies, item) => standing(Lying(lies), item);
+        if (_picture.Over(looks.StandingPicture, (lies, item) => _picture.Ask(f => f(Lying(lies), item))) is { } picture)
+            looks.StandingPicture = picture;
+        if (_standing.Over(looks.Standing, (lies, item) => _standing.Ask(f => f(Lying(lies), item))) is { } standing)
+            looks.Standing = standing;
         var shops = Game.Shops;
-        if (shops.Wares is { } wares && wares != _wares)
-            shops.Wares = _wares = place => wares(place with { Room = InGame(place.Room) });
-        if (shops.KeeperHidden is { } hidden && hidden != _hidden)
-            shops.KeeperHidden = _hidden = (room, area) => hidden(InGame(room), area);
-        if (shops.KeeperSilent is { } silent && silent != _silent)
-            shops.KeeperSilent = _silent = (room, area) => silent(InGame(room), area);
-        if (shops.KeeperDark is { } dark && dark != _dark)
-            shops.KeeperDark = _dark = (room, area) => dark(InGame(room), area);
+        if (_wares.Over(shops.Wares, place => _wares.Ask(f => f(place with { Room = InGame(place.Room) }))) is { } wares)
+            shops.Wares = wares;
+        if (_hidden.Over(shops.KeeperHidden, (room, area) => _hidden.Ask(f => f(InGame(room), area))) is { } hidden)
+            shops.KeeperHidden = hidden;
+        if (_silent.Over(shops.KeeperSilent, (room, area) => _silent.Ask(f => f(InGame(room), area))) is { } silent)
+            shops.KeeperSilent = silent;
+        if (_dark.Over(shops.KeeperDark, (room, area) => _dark.Ask(f => f(InGame(room), area))) is { } dark)
+            shops.KeeperDark = dark;
     }
 
     private RoomId InGame(RoomId room) => (RoomId)_director.Original((int)room);
