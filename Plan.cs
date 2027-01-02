@@ -36,6 +36,8 @@ public sealed class Doorway
     public bool Outer;
     /// <summary>It starts closed and something opens it: a key, a bomb, a sword.</summary>
     public bool Lock;
+    /// <summary>It is part of a wide opening in the middle of a room, where a lever or a switch blows the wall up.</summary>
+    public bool Blast;
     public readonly List<Face> Faces = new();
     /// <summary>Doors in its place that the room marks as another kind of way, so they are no faces of it.</summary>
     public readonly List<Face> Marked = new();
@@ -244,6 +246,11 @@ public sealed class FloorMap
         {
             if (waysOut.Contains(door.Lo) || IsMark(door.Type))
                 continue;   // outdoors, a mark for the other layer, stairs behind a lock
+            if (IsBlast(door.Type))
+            {
+                AddBlast(room, door.Position);
+                continue;
+            }
             int side = (int)door.Side & 3, place = Math.Min(door.Position, 11), third = place % 3;
             var (x, y, vertical, outer) = Spot(room, side, place);
             // Another way out of a joined room than its neighbour: a warp.
@@ -276,9 +283,25 @@ public sealed class FloorMap
         {
             int side = (int)door.Side & 3, place = Math.Min(door.Position, 11);
             var (x, y, vertical, outer) = Spot(room, side, place);
-            var way = outer ? Doorways.Find(w => w.X == x && w.Y == y && w.Vertical == vertical) : null;
+            var way = outer && !IsBlast(door.Type) ? Doorways.Find(w => w.X == x && w.Y == y && w.Vertical == vertical) : null;
             if (way != null && !way.Faces.Exists(f => f.Room == room))
                 way.Marked.Add(new Face(room, side, place, door.Type));
+        }
+    }
+
+    // A wall that is blown up is listed as a door at the top of its room, but the game draws it across the room's middle, 18 tiles
+    // wide: without a way there the two parts would be as good as walled off from each other, and one always dark.
+    private void AddBlast(int room, int place)
+    {
+        const int Middle = 120, Apart = 128, Parts = 3, Wide = 48;
+        if (place > 2)
+            return;
+        for (int i = 0; i < Parts; i++)
+        {
+            int x = RoomX(room) + Middle + place * Apart + (i - Parts / 2) * Wide, y = RoomY(room) + 256;
+            int a = ZoneAt(x, y - 1), b = ZoneAt(x, y);
+            if (a >= 0 && b >= 0 && a != b)
+                Doorways.Add(new Doorway { A = a, B = b, X = x, Y = y, Vertical = true, Lock = true, Blast = true });
         }
     }
 
@@ -305,7 +328,7 @@ public sealed class FloorMap
             int side = (int)door.Side & 3;
             var (x, y, vertical, outer) = Spot(room, side, Math.Min(door.Position, 11));
             bool inside = vertical ? y > 0 && y < Height * 512 : x > 0 && x < Width * 512;
-            if (outer && inside && !IsMark(door.Type) && !Doorways.Exists(w => w.X == x && w.Y == y && w.Vertical == vertical))
+            if (outer && inside && !IsMark(door.Type) && !IsBlast(door.Type) && !Doorways.Exists(w => w.X == x && w.Y == y && w.Vertical == vertical))
                 Leaves.Add(new Leave(room, side, x, y));
         }
     }
@@ -314,6 +337,7 @@ public sealed class FloorMap
     public static bool IsMark(int type) => type is 0x14 or 0x16 or 0x20 or 0x22 or 0x24 or 0x26;
     public static bool IsWayOut(int type) => type is 0x04 or 0x06 or 0x08 or 0x0a or 0x0c or 0x0e or 0x10 or 0x12 or 0x2a;
     public static bool IsLock(int type) => type is 0x14 or 0x1c or 0x1e or 0x28 or 0x2e or 0x30 or 0x32;
+    public static bool IsBlast(int type) => type == 0x30;
     public static bool IsCracked(int type) => type is 0x28 or 0x2e;
     public static bool IsShutter(int type) => type is 0x18 or 0x44 or 0x48 or 0x4a or 0x36 or 0x38;
 

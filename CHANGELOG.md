@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.84
+
+In Ganon's Tower and Skull Woods, both halves of a room show after the wall between them is blown up.
+
 ## 2.0.83
 
 Pots are back in their places when you return to a room, as in the original game. Some are needed to get back across a pit, such as the skull pot in Ganon's Tower.

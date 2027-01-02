@@ -122,7 +122,13 @@ public sealed class Doors
     {
         var m = Game.Memory;
         foreach (var way in map.Doorways)
-            if (way.Lock)
+            if (way.Blast)
+            {
+                if (map.Zones[way.A].Room == room && Enumerable.Range(0, 16).Any(i => m.Get_dung_door_tilemap_address(i) != 0
+                    && FloorMap.IsBlast(m.Get_door_type_and_slot(i) & 0xfe) && (m.dung_door_opened_incl_adjacent & 0x8000 >> i) != 0))
+                    yield return way;
+            }
+            else if (way.Lock)
                 foreach (var face in way.Faces)
                     if (face.Room == room)
                         for (int i = 0; i < 16; i++)
