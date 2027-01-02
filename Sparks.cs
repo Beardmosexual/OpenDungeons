@@ -54,7 +54,7 @@ public sealed class Sparks
     /// <summary>The light a sprite gives, none for most. Those that do cast no shadow.</summary>
     public static Glow Of(Sprite s) => (int)s.GameType switch
     {
-        0x55 => s.Invincible ? Colored(s, Glow.Shot) switch { Glow.Red => Glow.Shot, var of => of } : 0,                 // a fireball, or the zora itself
+        0x55 => s.VarE != 0 ? Colored(s, Glow.Shot) switch { Glow.Red => Glow.Shot, var of => of } : 0,                 // a fireball, not the zora itself (told apart as the game does)
         0x70 or 0x7e or 0x7f or 0x80 or 0x87 => Glow.Fire,               // the Helmasaur King's, fire bars, fire snakes, a kodongo's
         0x5b or 0x5c => Glow.Red,                                        // what runs along the walls: red and blue by turns, too fast for a light
         0xce => s.VarA >= 0x80 ? Glow.Fire : 0,                          // Blind's laser, or Blind

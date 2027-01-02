@@ -167,6 +167,7 @@ public sealed class Shade
         (_on, _new) = (true, true);
         _hudDown = HudDown();
         (_lamp, _tops, _topDark, _plain, _rooms, _dusk) = (lamp, tops, _options.Darkness / 100f, here, rooms, dusk);
+        (_across, _byLamp) = (here == null ? (int.MinValue, int.MaxValue) : Shown.Across(), dusk > 0 && Shown.OnlyByLamp());
         Stand(bodies);
         _flying = sparks;
         StandIn(at, changes * 4 + Solids.State(pegs), torches);
@@ -202,6 +203,9 @@ public sealed class Shade
     private Func<int, int, int> _over;
     // The room he is in off the joined floors, and its place.
     private (int Room, int X, int Y)? _plain;
+    // What shows of it from left to right, and whether only the lamp shows it.
+    private (int Left, int Right) _across;
+    private bool _byLamp;
 
     // What stands in the way of light, as the player has it. Each is lit by itself, on the side the light is on.
     private void Stand(Body[] bodies)
@@ -485,15 +489,16 @@ public sealed class Shade
     }
 
     // The color each kind of them puts on what is around it.
-    private void Glows(int left, int top, int right, int bottom, float much)
+    private void Glows(int left, int top, int right, int bottom, float much, Func<int, int, float> seen = null)
     {
-        if (much <= 0)
+        if (much <= 0 || right <= left)
             return;
         foreach (var of in Colors)
         {
             var lit = AroundSparks(of);
             if (lit.Count > 0)
-                Lay(left, top, right, bottom, lit, (x, y) => SparksAt(x, y, of) is > 0 and var light ? much * light * (1 - UnderTop(x, y)) : 0, (_, _, light) => much * light, null, of, of);
+                Lay(left, top, right, bottom, lit, (x, y) => SparksAt(x, y, of) is > 0 and var light ? much * light * (1 - UnderTop(x, y)) * (seen?.Invoke(x, y) ?? 1) : 0,
+                    (x, y, light) => much * light * (seen?.Invoke(x, y) ?? 1), null, of, of);
         }
     }
 
@@ -665,7 +670,7 @@ public sealed class Shade
         {
             if (lamp)
                 InHand(x0, y0, x1, y1, 1);
-            Glows(x0, y0, x1, y1, 1);
+            Glows(Math.Max(x0, _across.Left), y0, Math.Min(x1, _across.Right), y1, 1);
             return;
         }
         // The game's own lights, less what does not get there. (What it spreads around flames gets everywhere: nothing is darker than by that.)
@@ -675,7 +680,8 @@ public sealed class Shade
         Lay(x0, y0, x1, y1, lit,
             (x, y) => All(x, y) is > 0.004f and var all ? Less(Math.Max(Got(x, y) * (1 - UnderTop(x, y)), OthersRound(x, y)), all, _pools.At(x, y)) : 0,
             OfSprite, null, 0, Glow.All, lamp);
-        Glows(x0, y0, x1, y1, InDark);
+        // (What is not seen takes no color.)
+        Glows(Math.Max(x0, _across.Left), y0, Math.Min(x1, _across.Right), y1, InDark, _byLamp ? Cone : null);
 
         float Cone(int x, int y) => lamp && _nearLamp ? Light.Cone(x - _lamp.X, y - _lamp.Y, _lamp.FaceX, _lamp.FaceY) * _lamp.Flicker : 0;
         // (Of its lights at one place it takes the strongest.)
