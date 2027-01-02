@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.82
+
+With a mod that draws a HUD of its own, no faint shapes of the game's hearts and counters show in dark rooms. That mod has to say which parts of the HUD it has put away.
+
 ## 2.0.81
 
 As the picture opens in a circle on entering a cave, or closes on leaving it, the floor below its pits stays inside the circle. It used to show around it for a moment.

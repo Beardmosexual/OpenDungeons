@@ -117,8 +117,10 @@ public sealed class HudShape
         const int Interface = 0x0e, Menu = 1, Text = 2, Save = 0x0b;
         Array.Clear(_drawn);
         Array.Clear(_rows);
+        // (A mod with a HUD of its own can tell which of the game's tiles it has put away, by column and row.)
+        var hidden = AppDomain.CurrentDomain.GetData("Beardmo.HudHidden") as Func<int, int, bool>;
         for (int i = 0; i < Tiles; i++)
-            if (i % Columns * 8 is var x && Top + i / Columns * 8 is var y && !IsGone(x, y))
+            if (i % Columns * 8 is var x && Top + i / Columns * 8 is var y && !IsGone(x, y) && hidden?.Invoke(i % Columns, i / Columns) != true)
                 Put(Game.Memory.Get_hud_tile_indices_buffer(i), x, y + down);
         if (Game.Memory.main_module_index != Interface)
             return;
