@@ -4,7 +4,7 @@ namespace OpenInteriors;
 
 /// <summary>What a light on something comes from. All but the first two are attacks, by their color.</summary>
 [Flags]
-public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Beam = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, Red = 1024, Gold = 2048, Ether = 4096, Shot = 8192, All = 16383 }
+public enum Glow { Lamp = 1, Door = 2, Fire = 4, Ice = 8, Beam = 16, Bolt = 32, Fairy = 64, Blast = 128, Blade = 256, Star = 512, Red = 1024, Gold = 2048, Ether = 4096, Shot = 8192, Sword = 16384, All = 32767 }
 
 /// <summary>A fireball's, a spell's or a fairy's light: its place, what it is of, how much there is of it, the level it is on, the game's object it goes with (-1: none), whether that is still there or its light is going out, how far it reaches, whether it is one of a beam's many: those are one light together, which shot's it is with the balls behind it (0: no shot's): those run into each other.</summary>
 public readonly record struct Spark(int X, int Y, Glow Of, float Much, int Level, int Thing, bool Here, int Reach, bool Bead = false, int Shot = 0);
@@ -138,6 +138,7 @@ public sealed class Sparks
     public void Step(bool shown)
     {
         _beat++;
+        SwordColor = Chosen();
         if (!shown && Stays(Game.Memory))
             return;
         if (!shown)
@@ -265,7 +266,7 @@ public sealed class Sparks
                     continue;
                 }
                 if (own)
-                    glow = m.link_sword_type switch { 3 => Glow.Red, 4 => Glow.Gold, _ => Glow.Beam };
+                    glow = SwordColor != null ? Glow.Sword : m.link_sword_type switch { 3 => Glow.Red, 4 => Glow.Gold, _ => Glow.Beam };
                 int middle = type is 0x0c or 0x30 ? 0 : type is 0x04 or 0x3c or 0x31 ? 4 : 8;
                 // (The powder's cloud is drawn up and left of its place.)
                 var (mx, my) = type == 0x1a ? (-2, -9) : (middle, middle);
@@ -391,6 +392,20 @@ public sealed class Sparks
 
     // Beardmo's Immersive Hyrule draws the sword's beam in the sword's color and says so. The game's own is blue with every sword.
     private static bool IsBeamOwn() => (AppContext.GetData("ImmersiveHyrule.IsSwordBeamOwn") as Func<bool>)?.Invoke() == true;
+
+    /// <summary>The light of the sword he holds, if the player gave it other colors and a mod that draws its light in them says so; else null.</summary>
+    public static (int Red, int Green, int Blue)? SwordColor { get; private set; }
+
+    // As bright as those of the game's swords, whichever the color is: white and yellow have more of it than red or blue.
+    private static (int, int, int)? Chosen()
+    {
+        const float Most = 112, Whole = 230;
+        if ((AppContext.GetData("ImmersiveHyrule.SwordColor") as Func<float[]>)?.Invoke() is not { Length: >= 3 } c)
+            return null;
+        float red = Math.Clamp(c[0], 0, 1), green = Math.Clamp(c[1], 0, 1), blue = Math.Clamp(c[2], 0, 1), all = red + green + blue;
+        float much = all * Most > Whole ? Whole / all : Most;
+        return ((int)(red * much), (int)(green * much), (int)(blue * much));
+    }
 
     // The Master Sword and those after it.
     private static bool Mighty(GameMemory m) => m.link_sword_type is >= 2 and <= 4;

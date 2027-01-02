@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.78
+
+The light of Link's sword, as he charges it and under its beam, can now be in the colors the player chose for that sword in Triforge 1.15.1. It needs another mod that draws the sword's beam in them; without one, nothing changes.
+
 ## 2.0.77
 
 Lights of other mods now show in this mod's dark rooms and caves, such as those of Death Mountain. Before, its darkness covered them. A mod only has to add its light with Triforge's own Game.World.Lights. The lantern also follows Triforge's option "Lamp's reach" now, in dark rooms, caves and outdoors.

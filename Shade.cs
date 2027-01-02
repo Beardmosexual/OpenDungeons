@@ -29,14 +29,15 @@ public sealed class Shade
         Glow.Fairy => (116, 50, 84),
         Glow.Blast => (112, 82, 40),
         // (Of the sword he holds: tempered, golden, or the Master Sword.)
-        Glow.Blade => Game.Memory.link_sword_type switch { 3 => (108, 48, 20), 4 => (100, 82, 30), _ => (44, 72, 108) },
+        Glow.Sword => Sparks.SwordColor ?? ColorOf(Glow.Beam),
+        Glow.Blade => Sparks.SwordColor ?? Game.Memory.link_sword_type switch { 3 => (108, 48, 20), 4 => (100, 82, 30), _ => (44, 72, 108) },
         Glow.Star => (26, 44, 112),
         Glow.Red => (112, 16, 16),
         Glow.Shot => (150, 34, 56),
         Glow.Gold => (96, 74, 18),
         _ => (66, 46, 18),
     };
-    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Beam, Glow.Bolt, Glow.Ether, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star, Glow.Red, Glow.Gold, Glow.Shot };
+    private static readonly Glow[] Colors = { Glow.Fire, Glow.Ice, Glow.Beam, Glow.Bolt, Glow.Ether, Glow.Fairy, Glow.Blast, Glow.Blade, Glow.Star, Glow.Red, Glow.Gold, Glow.Shot, Glow.Sword };
     // How much of that there is left in the full dark, where they make things seen as well.
     private const float InDark = 0.45f;
     // A black tile, on a grid fixed on the floor: the game's motion smoothing takes two of one picture less than 33 pixels
