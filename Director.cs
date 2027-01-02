@@ -26,6 +26,7 @@ public sealed class Director
     private readonly BlocksBack _blocks;
     private readonly FallenFloors _fallen;
     private readonly StarFloors _stars;
+    private readonly PotsBack _pots;
     private bool _comes = true;
     private readonly Shade _shade;
     private readonly Sparks _sparks;
@@ -80,6 +81,7 @@ public sealed class Director
         _keys = RoomKeys.Install(_enemies, _blocks);
         _fallen = new FallenFloors(_blocks, log);
         _stars = new StarFloors(_blocks, log);
+        _pots = new PotsBack(_blocks, _enemies, log);
     }
 
     /// <summary>Forgets the floor: Link left it, or the game jumped to another moment.</summary>
@@ -100,6 +102,7 @@ public sealed class Director
         _blocks.Clear();
         _fallen.Clear();
         _stars.Clear();
+        _pots.Clear();
         _doorstep.Clear();
         _shade.Clear();
         _lit.Clear();
@@ -124,6 +127,7 @@ public sealed class Director
         data.Set("Works", _map == null ? Array.Empty<int>() : _works.Save());
         data.Set("Fallen", _map == null ? Array.Empty<int[]>() : _fallen.Save());
         data.Set("Stars", _map == null ? Array.Empty<int[]>() : _stars.Save());
+        data.Set("Pots", _map == null ? Array.Empty<int[]>() : _pots.Save());
         data.Set("Won", _map == null ? Array.Empty<int>() : _doors.Save());
         data.Set("Way", _between.Save());
         data.Set("Held", Enemies.SaveMarked());
@@ -164,6 +168,7 @@ public sealed class Director
         _tops.Restore(known ? data.Get<string[]>("Tops") : null, known ? data.Get<string[]>("Upper") : null, known ? data.Get<string[]>("Pillars") : null);
         _fallen.Restore(known ? data.Get<int[][]>("Fallen") : null);
         _stars.Restore(known ? data.Get<int[][]>("Stars") : null);
+        _pots.Restore(known ? data.Get<int[][]>("Pots") : null);
         _fit.Restore(known ? data.Get<int[][]>("Fit") : null);
         _work = known ? data.Get<int[]>("Works") : null;
         _upInState = known;
@@ -308,6 +313,7 @@ public sealed class Director
             _blocks.Step(_map, room, over, _beams.Look);
             _fallen.Step(_map, room, over, _enemies.Falling(), _beams.Look);
             _stars.Step(_map, room, over, _beams.Look);
+            _pots.Step(_map, room, over, _beams.Look);
         }
         _scenes.Before(_map, room, Game.Link.X + 8 - _ox, Game.Link.Y + 12 - _oy, _here);
         if (room >= 0 && _here >= 0 && _map.Zones[_here].Room == room)

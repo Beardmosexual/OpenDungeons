@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.83
+
+Pots are back in their places when you return to a room, as in the original game. Some are needed to get back across a pit, such as the skull pot in Ganon's Tower.
+
 ## 2.0.82
 
 With a mod that draws a HUD of its own, no faint shapes of the game's hearts and counters show in dark rooms. That mod has to say which parts of the HUD it has put away.
