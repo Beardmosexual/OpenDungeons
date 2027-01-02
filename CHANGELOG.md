@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.81
+
+As the picture opens in a circle on entering a cave, or closes on leaving it, the floor below its pits stays inside the circle. It used to show around it for a moment.
+
 ## 2.0.80
 
 No pink glow lies on the water any more where a Zora is about to come up. It was the light of its fireball, which only the fireball has now. In rooms of their own, such as Ganon's, the light of Ether and other magic no longer lies as a gray haze on the black beside the room in widescreen, nor on the dark around the lantern's light with Triforge's Lights off.

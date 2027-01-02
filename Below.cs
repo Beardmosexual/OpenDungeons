@@ -162,6 +162,34 @@ public sealed class Below
                 foreach (var r in with)
                     if (!with.Any(w => w.X == r.X + dx * Side && w.Y == r.Y + dy * Side))
                         Game.Graphics.DrawBackdrop(_black, 0, r.X + dx * Side - x, r.Y + dy * Side - y);
+        Circle(x);
+    }
+
+    // As the circle opens around Link past a door or closes on him, the game hides only its own layers outside it: what is behind
+    // them would show there, so it is made black. Near him the circle has the game's size. Farther out it grows faster, to reach
+    // the sides of a wide picture. Its rim here is a pixel inside the game's.
+    private static void Circle(int cameraX)
+    {
+        const int Walking = 7, Opens = 0x0f, Closing = 0x0f, Near = 35, Largest = 126, Screen = 256;
+        var m = Game.Memory;
+        if (!(m.main_module_index == Walking && m.submodule_index == Opens || m.main_module_index == Closing))
+            return;
+        var view = Game.World.View;
+        int top = (short)m.spotlight_y_lower, size = (short)(m.spotlight_y_upper - m.spotlight_y_lower) / 2, middleX = (short)m.spotlight_var3, middleY = top + size;
+        int left = view.X - cameraX, upper = view.Y - m.BG2VOFS_copy2;
+        double high = size;
+        if (size > Near && view.Width > Screen)
+            high = Near + (size - Near) * (Math.Max(Largest, Math.Max(middleX - left, left + view.Width - middleX) / 2.0 + 2) - Near) / (Largest - Near);
+        var black = new uint[view.Width * view.Height];
+        for (int row = 0; row < view.Height; row++)
+        {
+            double far = upper + row - middleY;
+            int half = Math.Abs(far) < high ? (int)(2 * Math.Sqrt(high * high - far * far)) - 1 : -1, from = middleX - left - half, to = middleX - left + half;
+            for (int column = 0; column < view.Width; column++)
+                if (half < 0 || column < from || column > to)
+                    black[row * view.Width + column] = 0xff000000;
+        }
+        Game.Graphics.DrawBackdrop(new ModImage(view.Width, view.Height, black), 0, left, upper);
     }
 
     private static int Down(int distance) => (int)Math.Floor(distance * (Small / (float)Side));
