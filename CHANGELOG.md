@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.79
+
+A floor that falls away tile by tile, as in Skull Woods, goes on from where it was when Link leaves for another part of the room and comes back. It used to start over and could run through the wall.
+
 ## 2.0.78
 
 The light of Link's sword, as he charges it and under its beam, can now be in the colors the player chose for that sword in Triforge 1.15.1. It needs another mod that draws the sword's beam in them; without one, nothing changes.

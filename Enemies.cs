@@ -27,7 +27,7 @@ public sealed class Enemies
     // The unseen things that drop or make enemies.
     private sealed class Spawner
     {
-        public int Room, Zone, Type, X, Y, Floor, Slot = -1, Gen1, Gen2, Gen3;
+        public int Room, Zone, Type, X, Y, Floor, Slot = -1, Gen1, Gen2, Gen3, Gone, Down;   // (Gone, Down: how far a falling floor has come from X, Y)
         public bool There;
     }
 
@@ -120,7 +120,7 @@ public sealed class Enemies
             foreach (var (slot, t) in _tracks)
                 all.Add(new[] { 1, slot, t.Kind, t.Zone, t.Room, t.Quarter, t.Spot, t.LastX, t.LastY, B(t.Counts), B(t.Frozen), B(t.Inside), B(t.Dying), B(t.Fresh) }
                     .Concat(t.Was ?? Array.Empty<int>()).ToArray());
-            all.AddRange(_spawners.Select(s => new[] { 2, s.Slot, s.Gen1, s.Gen2, s.Gen3, B(s.There) }));
+            all.AddRange(_spawners.Select(s => new[] { 2, s.Slot, s.Gen1, s.Gen2, s.Gen3, B(s.There), s.Gone, s.Down }));
             all.AddRange(_left.Select(z => new[] { 3, z }));
             all.AddRange(_forgotten.Select(z => new[] { 4, z }));
             all.AddRange(_strayed.Select(z => new[] { 6, z }));
@@ -174,6 +174,7 @@ public sealed class Enemies
                 case 2 when spawner < _spawners.Count:
                     var s = _spawners[spawner++];
                     (s.Slot, s.Gen1, s.Gen2, s.Gen3, s.There) = (v[1], v[2], v[3], v[4], v[5] != 0);
+                    (s.Gone, s.Down) = v.Length > 7 ? (v[6], v[7]) : (0, 0);   // (not in states of 2.0.78 and before)
                     break;
                 case 3: _left.Add(v[1]); break;
                 case 4: _forgotten.Add(v[1]); break;
@@ -250,7 +251,7 @@ public sealed class Enemies
 
     // The game's counts of one just put in.
     private static void Refill(Spawner s) =>
-        (s.There, s.Gen1, s.Gen2, s.Gen3) = (true, 0, s.Type is 10 or 11 ? 160 : s.Type == 3 ? 255 : 0, 0);
+        (s.There, s.Gen1, s.Gen2, s.Gen3, s.Gone, s.Down) = (true, 0, s.Type is 10 or 11 ? 160 : s.Type == 3 ? 255 : 0, 0, 0, 0);
 
     /// <summary>One at a place in the list of a room, by its copy's number, Link was in lately.</summary>
     public bool IsDead(int copy, int index) => _dead.TryGetValue(copy, out int dead) && (dead >> index & 1) != 0;
@@ -834,7 +835,7 @@ public sealed class Enemies
             if (s.Slot >= 0 && m.overlord_type[s.Slot] == 0)
                 (s.Slot, s.There) = (-1, false);   // it has done its work
             // The floor of a room Link has left, if only to its doorway's other half, is whole again (FallenFloors): it falls from the start.
-            if (s.Zone == _active && IsElsewhere(s))
+            if (IsElsewhere(s))
             {
                 if (s.Slot >= 0)
                     m.overlord_type[s.Slot] = 0;
@@ -844,6 +845,9 @@ public sealed class Enemies
             if (s.Slot >= 0 && s.Zone != _active)
             {
                 (s.Gen1, s.Gen2, s.Gen3) = (m.overlord_gen1[s.Slot], m.overlord_gen2[s.Slot], m.overlord_gen3[s.Slot]);
+                // A floor goes on from the place it has come to: its next steps are told from there.
+                if (s.Type is >= FirstFloor and <= LastFloor)
+                    (s.Gone, s.Down) = ((short)((m.overlord_x_lo[s.Slot] | m.overlord_x_hi[s.Slot] << 8) - _ox - s.X), (short)((m.overlord_y_lo[s.Slot] | m.overlord_y_hi[s.Slot] << 8) - _oy - s.Y));
                 m.overlord_type[s.Slot] = 0;
                 s.Slot = -1;
             }
@@ -855,7 +859,7 @@ public sealed class Enemies
                 i--;
             if (i < 0)
                 break;
-            int x = _ox + s.X, y = _oy + s.Y;
+            int x = _ox + s.X + s.Gone, y = _oy + s.Y + s.Down;
             (m.overlord_x_lo[i], m.overlord_x_hi[i], m.overlord_y_lo[i], m.overlord_y_hi[i]) = ((byte)x, (byte)(x >> 8), (byte)y, (byte)(y >> 8));
             (m.overlord_gen1[i], m.overlord_gen2[i], m.overlord_gen3[i]) = ((byte)s.Gen1, (byte)s.Gen2, (byte)s.Gen3);
             m.overlord_floor[i] = (byte)s.Floor;
